@@ -1,5 +1,6 @@
 // CubePlanner — hears from Stripe when a subscription starts, changes or
-// ends, and records the business's plan. Stripe calls this directly, so
+// ends, and records the plan of the person who pays (user_plans, in
+// access.sql: one subscription per person). Stripe calls this directly, so
 // it must be deployed with "Verify JWT" switched OFF; every call is
 // checked against Stripe's signature instead.
 //
@@ -31,7 +32,7 @@ async function signedByStripe(payload: string, header: string | null, secret: st
 function plan(status: string): string {
   if (status === "active" || status === "trialing") return "active";
   if (status === "past_due") return "past_due";
-  return "canceled";
+  return "expired";
 }
 
 Deno.serve(async (request) => {
@@ -46,28 +47,31 @@ Deno.serve(async (request) => {
   const object = event?.data?.object ?? {};
   const service = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-  // A business switched on by hand ("comped") is never changed from here.
-  async function record(business: string | undefined, changes: Record<string, unknown>) {
-    if (!business) return;
-    const { error } = await service.from("businesses").update(changes).eq("id", business).neq("plan_status", "comped");
+  // A plan switched on by hand ("comped") is never changed from here.
+  async function record(user: string | undefined, changes: Record<string, unknown>) {
+    if (!user) return;
+    const { data: row } = await service.from("user_plans").select("source").eq("user_id", user).maybeSingle();
+    if (row?.source === "comped") return;
+    const { error } = await service.from("user_plans").upsert({
+      user_id: user, source: "stripe", apple_original_id: null, apple_environment: null, product_id: null,
+      expires_at: null, checked_at: new Date().toISOString(), ...changes,
+    });
     if (error) throw new Error(error.message);
   }
 
   try {
     if (event.type === "checkout.session.completed" && object.mode === "subscription") {
       await record(object.client_reference_id, {
-        plan_status: "active",
+        status: "active",
         stripe_customer_id: object.customer,
         stripe_subscription_id: object.subscription,
       });
     } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
       const ended = event.type === "customer.subscription.deleted";
-      const until = object.current_period_end ?? object.items?.data?.[0]?.current_period_end;
-      await record(object.metadata?.business_id, {
-        plan_status: ended ? "canceled" : plan(object.status),
+      await record(object.metadata?.user_id, {
+        status: ended ? "expired" : plan(object.status),
         stripe_customer_id: object.customer,
         stripe_subscription_id: object.id,
-        paid_until: until ? new Date(until * 1000).toISOString() : null,
       });
     }
   } catch (problem) {

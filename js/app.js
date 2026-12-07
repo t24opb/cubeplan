@@ -617,6 +617,15 @@
   function onCloudChange() {
     renderAccount();
     if (Cloud.user) $('signin-sheet').hidden = true;
+    // Another browser signed in with this login, which signed this one out.
+    if (Cloud.elsewhere) {
+      Cloud.elsewhere = false;
+      $('pay-sheet').hidden = true;
+      $('team-sheet').hidden = true;
+      $('signin-password').value = '';
+      $('signin-sheet').hidden = false;
+      note('signin-note', 'This login has just been used to sign in on another computer or browser, so it was signed out here. A login works in one browser at a time. Sign in again to carry on here; each person in your business needs a login of their own.', true);
+    }
     var needsBusiness = !!(Cloud.user && Cloud.ready && !Cloud.business);
     if (needsBusiness && $('business-sheet').hidden) {
       $('business-hint').textContent = 'You are signed in as ' + Cloud.user.email + ', and that address does not belong to a business yet. Create one here; you can then invite your colleagues. If your business is already set up, ask its admin to invite this address instead.';
@@ -648,14 +657,21 @@
   function openPay() {
     var admin = Cloud.isAdmin();
     var price = (window.CUBEPLANNER_CONFIG && window.CUBEPLANNER_CONFIG.planText) || '';
+    // Paying on the website itself (Stripe) is offered only once it is switched on in js/config.js.
+    var web = !!(window.CUBEPLANNER_CONFIG && window.CUBEPLANNER_CONFIG.webPayments);
+    var lapsed = !!(Cloud.plan && Cloud.plan.source === 'apple');
     $('pay-title').textContent = 'Subscribe to use CubePlanner for ' + Cloud.business.name;
-    $('pay-text').textContent = (Cloud.business.plan === 'canceled'
-      ? 'This business\'s subscription has ended. '
-      : 'You are signed in, and the example is free to explore. ') +
-      'Planning loads with your own products needs a subscription' + (price ? ': ' + price + '.' : '.') +
-      (admin ? '' : ' Ask an admin of ' + Cloud.business.name + ' to subscribe; this screen will open up for you as soon as they do.');
-    $('pay-go').hidden = !admin;
+    $('pay-text').textContent = (lapsed
+      ? 'The CubePlanner app subscription on this login has ended. '
+      : 'You are signed in as ' + Cloud.user.email + ', and the example is free to explore. ') +
+      'Planning loads with your own products comes with the CubePlanner iPhone app\'s subscription. ' +
+      'In the app, open Settings, sign in to Business account with ' + Cloud.user.email + ', and this page opens up for you.' +
+      (web ? ' No iPhone? Subscribe here instead' + (price ? ': ' + price + '.' : '.') + ' The same login then opens the app if you get an iPhone later.' : '');
+    $('pay-go').hidden = !web;
+    $('pay-go-year').hidden = !web;
     $('pay-go').disabled = false;
+    $('pay-go-year').disabled = false;
+    $('pay-check').disabled = false;
     note('pay-note', '');
     $('pay-sheet').hidden = false;
   }
@@ -663,11 +679,11 @@
   /** Back from Stripe: the plan is recorded a moment later, so look a few times. */
   function awaitPlan() {
     var tries = 0;
-    toast('Thank you. Switching your business on…');
+    toast('Thank you. Switching your login on…');
     (function look() {
       tries++;
       Cloud.recheck().then(function () {
-        if (Cloud.business && Cloud.paid()) { toast(Cloud.business.name + ' is subscribed. Your products are ready.'); return; }
+        if (Cloud.business && Cloud.paid()) { toast('You are subscribed. Your products are ready.'); return; }
         if (tries < 12) setTimeout(look, 2500);
         else toast('The payment went through but has not shown up here yet. Reload the page in a minute.');
       }).catch(function () { if (tries < 12) setTimeout(look, 2500); });
@@ -693,7 +709,7 @@
         return '<option value="' + esc(b.id) + '"' + (b.id === Cloud.business.id ? ' selected' : '') + '>' + esc(b.name) + '</option>';
       }).join('');
     }
-    $('team-billing').hidden = !(Cloud.isAdmin() && Cloud.business.billed);
+    $('team-billing').hidden = !(Cloud.plan && Cloud.plan.source === 'stripe');
     $('team-list').innerHTML = '<div class="team-row"><span class="role">Loading…</span></div>';
     var business = Cloud.business.id;
     Cloud.team().then(function (team) {
@@ -783,14 +799,27 @@
     $('business-signout').addEventListener('click', function () { Cloud.signOut().catch(cloudFailed); });
     $('team-close').addEventListener('click', function () { $('team-sheet').hidden = true; });
     $('pay-later').addEventListener('click', function () { $('pay-sheet').hidden = true; });
-    $('pay-go').addEventListener('click', function () {
+    $('pay-check').addEventListener('click', function () {
+      $('pay-check').disabled = true;
+      note('pay-note', 'Checking…');
+      Cloud.recheck().then(function () {
+        $('pay-check').disabled = false;
+        if (Cloud.business && Cloud.paid()) toast('Your subscription was found. Your products are ready.');
+        else note('pay-note', 'No subscription was found for ' + (Cloud.user ? Cloud.user.email : 'this login') + ' yet. Check that the app is signed in with the same email, then try again.', true);
+      }).catch(function (error) { $('pay-check').disabled = false; note('pay-note', error.message, true); });
+    });
+    function subscribe(plan) {
       $('pay-go').disabled = true;
+      $('pay-go-year').disabled = true;
       note('pay-note', 'Opening the secure payment page…');
-      Cloud.billing('checkout').then(function (url) { window.location.href = url; }).catch(function (error) {
+      Cloud.billing('checkout', plan).then(function (url) { window.location.href = url; }).catch(function (error) {
         $('pay-go').disabled = false;
+        $('pay-go-year').disabled = false;
         note('pay-note', error.message, true);
       });
-    });
+    }
+    $('pay-go').addEventListener('click', function () { subscribe('monthly'); });
+    $('pay-go-year').addEventListener('click', function () { subscribe('yearly'); });
     $('team-billing').addEventListener('click', function () {
       note('team-note', 'Opening your subscription…');
       Cloud.billing('portal').then(function (url) { window.location.href = url; }).catch(function (error) { note('team-note', error.message, true); });

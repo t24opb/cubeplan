@@ -33,6 +33,18 @@
   };
   var listener = function () {};
   var CHOICE = 'cubeplanner.business';
+  // One website session per login (supabase/access.sql). A browser that
+  // has just signed in takes over; arriving by an emailed link counts.
+  var claim = false, lookedAgain = false;
+  try { claim = /access_token=|[?&#]code=|token_hash=/.test(String(root.location.hash) + String(root.location.search)); } catch (ignore) { /* no address */ }
+
+  /** Forgets the sign-in in this browser only. */
+  async function leave() {
+    try { await client.auth.signOut({ scope: 'local' }); } catch (ignore) { /* already gone */ }
+    Cloud.user = null; Cloud.businesses = []; Cloud.business = null;
+    /** Another browser signed in with this login; the page says so once. */
+    Cloud.elsewhere = true;
+  }
 
   function unwrap(result) {
     if (result.error) throw new Error(result.error.message || 'The server refused that.');
@@ -66,6 +78,11 @@
     Cloud.businesses = [];
     Cloud.business = null;
     if (Cloud.user) {
+      // Before the rules are installed these calls fail, and nothing is enforced.
+      try {
+        if (claim) { claim = false; unwrap(await client.rpc('claim_web_session')); }
+        else if (unwrap(await client.rpc('web_session_state')) === 'elsewhere') { await leave(); Cloud.ready = true; return; }
+      } catch (ignore) { claim = false; }
       // Join any business that has invited this email address.
       try { unwrap(await client.rpc('accept_invitations')); } catch (ignore) { /* nothing to accept */ }
       // With the paywall installed (supabase/billing.sql) each business
@@ -76,11 +93,33 @@
       Cloud.businesses = rows.filter(function (r) { return r.business; }).map(function (r) {
         return { id: r.business.id, name: r.business.name, role: r.role, plan: r.business.plan_status, billed: !!r.business.stripe_customer_id };
       }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+      await access();
+      // A subscription from the iPhone app that has run out here may have
+      // renewed since: ask the server to look, once per visit.
+      if (!lookedAgain && Cloud.plan && Cloud.plan.source === 'apple' && Cloud.businesses.some(function (b) { return b.access === false; })) {
+        lookedAgain = true;
+        try { await client.functions.invoke('apple-subscription', { body: {} }); await access(); } catch (ignore) { /* stays as it was */ }
+      }
       var wanted = null;
       try { wanted = root.localStorage.getItem(CHOICE); } catch (ignore) { /* storage is off */ }
       Cloud.business = Cloud.businesses.filter(function (b) { return b.id === wanted; })[0] || Cloud.businesses[0] || null;
     }
     Cloud.ready = true;
+  }
+
+  /**
+   Whether this login may use each business's products, and the plan the
+   login itself carries (from the iPhone app's subscription). Left
+   undefined until supabase/access.sql is installed.
+  */
+  async function access() {
+    Cloud.plan = null;
+    var plan = await client.from('user_plans').select('source, status, expires_at').maybeSingle();
+    if (!plan.error) Cloud.plan = plan.data || null;
+    for (var i = 0; i < Cloud.businesses.length; i++) {
+      var answer = await client.rpc('has_access', { business: Cloud.businesses[i].id });
+      Cloud.businesses[i].access = answer.error ? undefined : !!answer.data;
+    }
   }
 
   /** Starts watching for sign-in and sign-out; `onChange` is called after each. */
@@ -101,6 +140,16 @@
       // Not inside the callback itself: the library forbids calling it back from here.
       if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') setTimeout(update, 0);
     });
+    // Notice within a minute, or on coming back to the page, that another
+    // browser has signed in with this login.
+    function look() {
+      if (!Cloud.user || busy || (root.document && root.document.hidden)) return;
+      client.rpc('web_session_state').then(function (answer) {
+        if (!answer.error && answer.data === 'elsewhere') update();
+      }, function () { /* offline: try again next time */ });
+    }
+    root.setInterval(look, 60000);
+    if (root.document) root.document.addEventListener('visibilitychange', look);
   };
 
   /** Emails a sign-in link. The link brings the person back to this page, signed in. */
@@ -113,7 +162,13 @@
 
   /** Signs in with a password the user has set. */
   Cloud.signIn = async function (email, password) {
-    unwrap(await client.auth.signInWithPassword({ email: email, password: password }));
+    claim = true;
+    try {
+      unwrap(await client.auth.signInWithPassword({ email: email, password: password }));
+    } catch (error) {
+      claim = false;
+      throw error;
+    }
   };
 
   /** Sets (or changes) the signed-in user's password. */
@@ -143,10 +198,15 @@
 
   Cloud.isAdmin = function () { return !!(Cloud.business && Cloud.business.role === 'admin'); };
 
-  /** The business may use its own products: it has a paid plan, or there is no paywall yet. */
+  /**
+   This login may use the business's products: the login has the iPhone
+   app's subscription, or the business has a plan, or there is no
+   paywall yet.
+  */
   Cloud.paid = function () {
     var business = Cloud.business;
     if (!business) return false;
+    if (business.access !== undefined) return business.access;
     return business.plan === undefined || business.plan === 'active' || business.plan === 'past_due' || business.plan === 'comped';
   };
 
@@ -157,12 +217,13 @@
   };
 
   /**
-   Asks the server for a Stripe page: 'checkout' to subscribe, 'portal'
-   to manage the subscription. Returns the address to send the user to.
+   Asks the server for a Stripe page: 'checkout' to subscribe (`plan` is
+   'monthly' or 'yearly'), 'portal' to manage the subscription. Returns
+   the address to send the user to.
   */
-  Cloud.billing = async function (action) {
+  Cloud.billing = async function (action, plan) {
     var result = await client.functions.invoke('billing', {
-      body: { action: action, business: Cloud.business.id, returnTo: root.location.origin + root.location.pathname },
+      body: { action: action, plan: plan || 'monthly', returnTo: root.location.origin + root.location.pathname },
     });
     if (result.error) {
       var message = result.error.message || 'The payment page could not be opened.';
