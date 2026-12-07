@@ -129,6 +129,7 @@
     $('in-gap').value = state.settings.gap;
     $('in-heavy').checked = !!state.settings.heavyLow;
     $('in-balance').checked = !!state.settings.balance;
+    $('in-alone').checked = !!state.settings.alone;
   }
 
   function renderTypes() {
@@ -442,7 +443,10 @@
       if (c.type.cost > 0) facts.push('$' + int(c.type.cost));
       var bal = balanceText(c);
       if (bal) facts.push('<span class="' + (bal.bad ? 'bal bad' : 'bal') + '" title="' + esc(bal.title) + '">' + esc(bal.short) + '</span>');
-      var picture = thumbs[thumbKey(c)];
+      // Until the new load's picture is drawn, the card keeps the one
+      // it had, so it changes in place instead of going blank.
+      var picture = thumbs[thumbKey(c)] || shownThumbs[i];
+      shownThumbs[i] = picture;
       return '<button type="button" class="cont" data-cont="' + i + '" aria-pressed="' + (i === contIndex) + '">' +
         '<span class="cont-pic" data-thumb="' + i + '">' + (picture ? '<img alt="" src="' + picture + '">' : '') + '</span>' +
         '<span class="cont-head"><span class="cont-name">' + (i + 1) + ' · ' + esc(c.type.code || c.type.name) + '</span>' +
@@ -482,7 +486,7 @@
 
   // A small 3D picture of each container for its card. Drawn one at a
   // time once the page is idle, and kept until the load changes.
-  var thumbs = {}, thumbViewer = null, thumbTimer;
+  var thumbs = {}, shownThumbs = [], thumbViewer = null, thumbTimer;
   function thumbKey(c) {
     return c.type.id + '|' + state.settings.gap + '|' + c.blocks.map(function (b) {
       var p = product(b.id);
@@ -506,6 +510,7 @@
         if (Object.keys(thumbs).length > 60) thumbs = {};
         thumbs[key] = thumbViewer.picture(shown.containers[i], colours, state.settings.gap);
         var slot = document.querySelector('.cont-pic[data-thumb="' + i + '"]');
+        if (thumbs[key]) shownThumbs[i] = thumbs[key];
         if (slot && thumbs[key]) slot.innerHTML = '<img alt="" src="' + thumbs[key] + '">';
         thumbTimer = setTimeout(draw, 0);     // the next one, after the page has had a turn
         return;
@@ -908,6 +913,7 @@
     });
     $('in-heavy').addEventListener('change', function () { state.settings.heavyLow = this.checked; recalc(true); });
     $('in-balance').addEventListener('change', function () { state.settings.balance = this.checked; recalc(true); });
+    $('in-alone').addEventListener('change', function () { state.settings.alone = this.checked; recalc(true); });
 
     $('type-chips').addEventListener('click', function (e) {
       var chip = e.target.closest('.chip');

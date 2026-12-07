@@ -35,12 +35,12 @@
 <main class="wrap">
   <section class="rules" aria-label="Rules for the load">
     <div class="rule rule-types">
-      <span class="rule-label">Containers allowed</span>
+      <span class="rule-label">Containers allowed to be planned for</span>
       <div class="chips" id="type-chips"></div>
       <button type="button" class="link" id="btn-types" aria-expanded="false" aria-controls="types-editor">Sizes and costs</button>
     </div>
     <div class="rule">
-      <label class="rule-label" for="in-kpi">Every container at least</label>
+      <label class="rule-label" for="in-kpi" title="No container is planned less full than this. Fullness is the share of the container's space taken up, or of its weight limit when that is reached first.">Minimum utilisation percentage</label>
       <div class="rule-control">
         <input type="range" id="in-kpi" min="50" max="100" step="1">
         <output id="out-kpi" for="in-kpi" class="rule-value"></output>
@@ -53,15 +53,17 @@
       </div>
     </div>
     <div class="rule">
-      <label class="rule-label" for="in-gap" title="Held back from the container's length, width and height, the same way the app does">Safety gap</label>
+      <label class="rule-label" for="in-gap" title="Cartons are never measured to the millimetre and they bulge, so the plan treats each container as this much shorter, narrower and lower than it really is. What is planned then still goes in on the day. The iPhone app does the same.">Safety gap</label>
       <div class="rule-control">
         <span class="unit-field"><input type="number" id="in-gap" min="0" max="50" step="1" inputmode="decimal"><span class="post">cm</span></span>
       </div>
+      <span class="rule-note">Kept spare in the length, width and height, in case cartons are bigger than measured.</span>
     </div>
     <div class="rule rule-weight">
-      <span class="rule-label">Weight</span>
+      <span class="rule-label">Loading</span>
       <label class="check" for="in-heavy" title="No carton carries more than it would at the bottom of a full-height stack of its own kind, so a heavy stack never stands on light cartons. A product's own “Max on top” limit always applies."><input type="checkbox" id="in-heavy">Heavy at the bottom</label>
       <label class="check" for="in-balance" title="Keeps no more than 60% of a container's weight in either half, front to doors and side to side, by rearranging the same cartons. A part load is loaded lower and further along the floor."><input type="checkbox" id="in-balance">Balance the weight</label>
+      <label class="check" for="in-alone" title="Never puts one product on top of a different one: every stack is a single product from the floor up. Simpler to load and to count, but the containers usually end up a little less full."><input type="checkbox" id="in-alone">One product per stack</label>
     </div>
   </section>
 
@@ -107,6 +109,7 @@
       </div>
       <div class="scroll-x">
         <table class="table order-table">
+          <colgroup><col><col class="c-qty"><col class="c-lock"><col class="c-limit"><col class="c-planned"><col class="c-end"></colgroup>
           <thead>
             <tr>
               <th class="left">Product</th>

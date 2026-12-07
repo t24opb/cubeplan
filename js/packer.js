@@ -25,6 +25,14 @@
  heavy cartons may top off a light stack, but a heavy stack never
  stands on light cartons.
 
+ One product per stack: with `settings.alone`, nothing is put on top of
+ a different product, so every stack is one product from the floor up
+ (a free space on top of a block carries `only`, that product's id).
+ Different products still stand side by side and one behind another.
+ On 200 made-up furniture orders this costs about 2 points of fill and
+ 3% more containers; keeping each product to its own wall-to-wall
+ section as well was tried and cost about 6 points and 7% more.
+
  Weight balance: every container reports how its weight is shared
  between its two halves, lengthwise and across. With `settings.balance`,
  a container that is out of balance is rearranged (walls reordered and
@@ -112,13 +120,15 @@
 
   /**
    How much of a gap `gapY` wide and `gapZ` high (and `reach` long) the
-   best-fitting carton still to load would cover, as an area.
+   best-fitting carton still to load would cover, as an area. `only`:
+   the one product the gap may take, when it is kept for one.
   */
-  function gapCover(items, gapY, gapZ, reach) {
+  function gapCover(items, gapY, gapZ, reach, only) {
     var best = 0;
     if (gapY <= 1 || gapZ <= 1) return 0;
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
+      if (only && item.p.id !== only) continue;
       if (item.must + item.opt1 + item.opt2 <= 0) continue;
       for (var k = 0; k < item.orients.length; k++) {
         var o = item.orients[k];
@@ -137,6 +147,8 @@
     var faceArea = space.dy * space.dz, spaceVol = faceArea * space.dx;
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
+      // A space kept for one product takes no other.
+      if (space.only && item.p.id !== space.only) continue;
       var n = item[tier];
       if (n <= 0) continue;
       if (item.weight > 0) n = Math.min(n, Math.floor((payload - cont.weight + EPS) / item.weight));
@@ -159,8 +171,8 @@
         var covered = by * bz;
         if (v.look) {
           // What the gaps beside and above this block could still take.
-          covered += gapCover(items, space.dy - by, space.dz, v.rule === 1 ? space.dx : bx);
-          covered += gapCover(items, by, space.dz - bz, bx);
+          covered += gapCover(items, space.dy - by, space.dz, v.rule === 1 ? space.dx : bx, space.only);
+          covered += gapCover(items, by, space.dz - bz, bx, v.alone ? item.p.id : space.only);
         }
         var count = nx * ny * nz;
         var score = v.wFill * (covered / faceArea)
@@ -207,6 +219,10 @@
         // the space beside (a lane down the container for long cartons).
         var gapBeside = space.dy - by;
         var lane = v.rule === 1 || (v.rule === 2 && gapBeside >= v.minDim && gapBeside * 3 < space.dy);
+        // "One product per stack": only the same product goes on top of
+        // this block. A space that is itself on top of a block stays
+        // kept for that block's product however it is cut up.
+        var onTop = v.alone ? b.item.p.id : space.only;
         // What may still go on top of this block: the allowance of the
         // space less this block's own weight, and no more than its own
         // bottom cartons can carry on top of the layers above them.
@@ -218,9 +234,9 @@
         // own kind as high as the container.
         else if (v.heavyLow && b.item.dens > 0) allowTop = Math.min(allowTop, b.item.dens * cont.type.height - (b.nz - 1) * weight / area);
         var rest = [
-          { x: space.x + bx, y: space.y, z: space.z, dx: space.dx - bx, dy: lane ? by : space.dy, dz: space.dz, allow: space.allow },
-          { x: space.x, y: space.y + by, z: space.z, dx: lane ? space.dx : bx, dy: gapBeside, dz: space.dz, allow: space.allow },
-          { x: space.x, y: space.y, z: space.z + bz, dx: bx, dy: by, dz: allowTop > 1e-9 ? space.dz - bz : 0, allow: allowTop },
+          { x: space.x + bx, y: space.y, z: space.z, dx: space.dx - bx, dy: lane ? by : space.dy, dz: space.dz, allow: space.allow, only: space.only },
+          { x: space.x, y: space.y + by, z: space.z, dx: lane ? space.dx : bx, dy: gapBeside, dz: space.dz, allow: space.allow, only: space.only },
+          { x: space.x, y: space.y, z: space.z + bz, dx: bx, dy: by, dz: allowTop > 1e-9 ? space.dz - bz : 0, allow: allowTop, only: onTop },
         ].filter(function (r) { return r.dx > 1 && r.dy > 1 && r.dz > 1; });
         cont.spaces.splice.apply(cont.spaces, [s, 1].concat(rest));
         placed = true;
@@ -251,7 +267,8 @@
   ];
 
   /** The different ways of choosing blocks that are tried for each container. */
-  function variants(items, effort, heavyLow, even) {
+  function variants(items, effort, settings, even) {
+    var heavyLow = settings.heavyLow, alone = !!settings.alone;
     var maxVol = 0, maxDim = 0, minDim = Infinity;
     items.forEach(function (i) {
       maxVol = Math.max(maxVol, i.vol);
@@ -262,7 +279,8 @@
     function add(base, rule, look, noise) {
       out.push({ wFill: base.wFill, wVol: base.wVol, wBlock: base.wBlock, wLong: base.wLong, wFlat: base.wFlat,
         wEven: even ? 0.2 + random() * 1.3 : 0,
-        rule: rule, look: look, noise: noise, random: random, maxVol: maxVol, maxDim: maxDim, minDim: minDim, heavyLow: !!heavyLow });
+        rule: rule, look: look, noise: noise, random: random, maxVol: maxVol, maxDim: maxDim, minDim: minDim, heavyLow: !!heavyLow, alone: alone,
+        lastOnly: !!settings.extrasLast });
     }
     BASES.forEach(function (base) {
       [0, 1, 2].forEach(function (rule) { add(base, rule, true, 0); add(base, rule, false, 0); });
@@ -275,16 +293,62 @@
     return out;
   }
 
+  function cloneContainer(c) {
+    var counts = {};
+    Object.keys(c.counts).forEach(function (id) { counts[id] = c.counts[id]; });
+    return {
+      type: c.type, spaces: c.spaces.map(function (sp) { return Object.assign({}, sp); }), blocks: c.blocks.slice(),
+      weight: c.weight, volume: c.volume, cartons: c.cartons, counts: counts, lean: c.lean, mid: c.mid,
+    };
+  }
+
+  /**
+   The extra cartons of a top-up, put into the gaps that are left.
+   Gaps are filled one at a time with whatever looks best there, so
+   being allowed more products' extras could end up loading less (a
+   few big cartons taking the place of more small ones). So the gaps
+   are also filled with one product's extras alone, and with every
+   product's but one, and the fullest result is kept.
+
+   `v.lastOnly` keeps the extras for the container that finishes the
+   order: what would have gone into the gaps of the earlier ones is
+   then still there for the last, which is the one a top-up is for.
+  */
+  function topUpGaps(cont, items, v) {
+    var ids = items.filter(function (i) { return i.opt2 > 0; }).map(function (i) { return i.p.id; });
+    if (!ids.length) return { cont: cont, items: items };
+    if (v.lastOnly && remaining(items, ['must', 'opt1']) > 0) return { cont: cont, items: items };
+    var sets = [null];
+    if (ids.length > 1) {
+      ids.forEach(function (id) { sets.push({ only: id }); });
+      if (ids.length > 2) ids.forEach(function (id) { sets.push({ not: id }); });
+    }
+    var best = null;
+    sets.forEach(function (set) {
+      var c = cloneContainer(cont), trial = cloneItems(items), held = {};
+      if (set) {
+        trial.forEach(function (i) {
+          if (set.only ? i.p.id !== set.only : i.p.id === set.not) { held[i.p.id] = i.opt2; i.opt2 = 0; }
+        });
+      }
+      fillTier(c, trial, 'opt2', v);
+      trial.forEach(function (i) { if (held[i.p.id]) i.opt2 = held[i.p.id]; });
+      if (!best || c.volume > best.cont.volume + EPS) best = { cont: c, items: trial };
+    });
+    return best;
+  }
+
   /** Fills one new container of `type`; returns it with what is left. */
   function fillOne(type, items, settings) {
     var best = null, all = [];
-    variants(items, settings.effort === undefined ? 30 : settings.effort, settings.heavyLow).forEach(function (v) {
+    variants(items, settings.effort === undefined ? 30 : settings.effort, settings).forEach(function (v) {
       var trial = cloneItems(items);
       var cont = openContainer(type, settings.gap || 0);
       fillTier(cont, trial, 'must', v);
       fillTier(cont, trial, 'opt1', v);
       var core = cont.volume;
-      fillTier(cont, trial, 'opt2', v);
+      var topped = topUpGaps(cont, trial, v);
+      cont = topped.cont; trial = topped.items;
       var one = { cont: cont, items: trial, core: core };
       all.push(one);
       if (!best || core > best.core + EPS || (Math.abs(core - best.core) <= EPS && cont.volume > best.cont.volume + EPS)) best = one;
@@ -603,7 +667,7 @@
       load.forEach(function (i) { var w = wanted[i.p.id]; i.must = w.must; i.opt1 = w.opt1; i.opt2 = w.opt2; });
       var effort = settings.effort === undefined ? 30 : settings.effort;
       // The usual ways of building it, then ways that build for balance.
-      var ways = variants(load, effort, settings.heavyLow).concat(variants(load, effort * 3, settings.heavyLow, true));
+      var ways = variants(load, effort, settings).concat(variants(load, effort * 3, settings, true));
       // First at full height (another way of building it may balance), then lower.
       var limits = [1, 0.85, 0.72, 0.6, 0.5, 0.4, 0.32, 0.25, 0.18];
       search:
@@ -720,7 +784,14 @@
 
     var asOrdered = plan(fits, usable, settings, 'asOrdered');
     var n = asOrdered.containers.length;
+    // A top-up two ways, extras in any container's gaps and extras kept
+    // for the last container: the one whose emptiest container is fuller.
     var topUp = plan(fits, usable, settings, 'topUp', n);
+    var kept = {};
+    Object.keys(settings).forEach(function (key) { kept[key] = settings[key]; });
+    kept.extrasLast = true;
+    var topUpLast = plan(fits, usable, kept, 'topUp', n);
+    if (topUpLast.feasible && (!topUp.feasible || topUpLast.minFill > topUp.minFill + 1e-9)) topUp = topUpLast;
     var trim = n > 1 ? plan(fits, usable, settings, 'trim', n - 1) : null;
     if (trim && !trim.feasible) trim = { mode: 'trim', feasible: false, containers: [], lines: [], meetsKpi: false, limit: n - 1 };
 
@@ -744,7 +815,7 @@
   */
   function changeNeeded(products, types, settings, ceiling) {
     for (var pct = Math.floor(settings.maxChange) + 1; pct <= (ceiling || 30); pct++) {
-      var trial = { kpi: settings.kpi, gap: settings.gap, maxChange: pct, effort: settings.effort, heavyLow: settings.heavyLow };
+      var trial = { kpi: settings.kpi, gap: settings.gap, maxChange: pct, effort: settings.effort, heavyLow: settings.heavyLow, alone: settings.alone };
       var result = optimise(products, types, trial);
       if (result.anyPass) return pct;
     }
@@ -764,7 +835,7 @@
     if (!usable.length || !(vol > 0)) return { count: 0, opensNew: false, containers: 0, tooBig: false };
     var gap = settings.gap || 0;
     // Only the count matters here, so the load is not rearranged.
-    settings = { kpi: settings.kpi, gap: settings.gap, maxChange: settings.maxChange, effort: settings.effort, heavyLow: settings.heavyLow };
+    settings = { kpi: settings.kpi, gap: settings.gap, maxChange: settings.maxChange, effort: settings.effort, heavyLow: settings.heavyLow, alone: settings.alone };
     var fitsSomewhere = usable.some(function (t) {
       return orientations(candidate).some(function (o) {
         return o[0] <= t.length - gap + EPS && o[1] <= t.width - gap + EPS && o[2] <= t.height - gap + EPS;

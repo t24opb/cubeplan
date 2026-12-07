@@ -183,11 +183,16 @@
     if (!this.ok) return;
     var w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
+    if (w === this._w && h === this._h) return;
+    this._w = w; this._h = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     if (this.size) this._fit(false);
-    this.invalidate();
+    // Resizing wipes the picture: draw it again now, not a frame later,
+    // or it blinks whenever the page's width changes by a scroll bar.
+    if (this._frame) { root.cancelAnimationFrame(this._frame); this._frame = 0; }
+    this._tick(root.performance ? root.performance.now() : 0);
   };
 
   /** Sets the camera distance so the whole subject is in the picture. */

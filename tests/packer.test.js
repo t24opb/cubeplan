@@ -329,5 +329,64 @@ test('weight balance: the shares are right on a simple load, and a part load is 
   console.log('     part load: ' + Math.round(tall.containers[0].balance.front * 100) + '% in the front half as built, ' + Math.round(spread.containers[0].balance.front * 100) + '% once spread');
 });
 
+test('one product per stack: nothing stands on a different product, and everything is still loaded', () => {
+  let seed = 4242; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let mixedWithout = 0, containersWith = 0, containersWithout = 0;
+  /** Blocks standing, even partly, on a block of another product. */
+  function onAnother(c) {
+    let n = 0;
+    for (const a of c.blocks) {
+      if (a.z < 1e-6) continue;
+      for (const b of c.blocks) {
+        if (b.id === a.id || Math.abs(b.z + b.nz * b.c - a.z) > 1e-6) continue;
+        const ox = Math.min(a.x + a.nx * a.a, b.x + b.nx * b.a) - Math.max(a.x, b.x), oy = Math.min(a.y + a.ny * a.b, b.y + b.ny * b.b) - Math.max(a.y, b.y);
+        if (ox > 1e-6 && oy > 1e-6) { n++; break; }
+      }
+    }
+    return n;
+  }
+  for (let run = 0; run < 25; run++) {
+    const n = 2 + Math.floor(rnd() * 7), products = [];
+    for (let i = 0; i < n; i++) {
+      products.push(D.product({ name: 'P' + i, l: 40 + Math.round(rnd() * 160), w: 30 + Math.round(rnd() * 80), h: 8 + Math.round(rnd() * 60), qty: 20 + Math.floor(rnd() * 400), weight: 5 + rnd() * 30, tippable: rnd() < 0.5 }, i));
+    }
+    const s = { kpi: 85, maxChange: 5, gap: 5, heavyLow: true, balance: true };
+    const plain = P.optimise(products, D.defaultContainers(), s);
+    const alone = P.optimise(products, D.defaultContainers(), Object.assign({ alone: true }, s));
+    plain.asOrdered.containers.forEach(c => { mixedWithout += onAnother(c); });
+    containersWithout += plain.asOrdered.containers.length;
+    containersWith += alone.asOrdered.containers.length;
+    for (const key of ['asOrdered', 'topUp', 'trim']) {
+      const o = alone[key];
+      if (!o || !o.feasible) continue;
+      o.containers.forEach(c => {
+        checkContainer(c, 5);
+        assert.strictEqual(onAnother(c), 0, key + ': a block stands on a different product');
+      });
+    }
+    assert(alone.asOrdered.feasible, 'everything ordered is loaded');
+    alone.asOrdered.lines.forEach(l => assert.strictEqual(l.change, 0));
+  }
+  assert(mixedWithout > 0, 'without the rule, products do get stacked on each other');
+  console.log('     ' + containersWith + ' containers with the rule, ' + containersWithout + ' without, over 25 orders');
+});
+
+test('top-up: letting one more product change does not leave the last container emptier (the owner\'s order of 7 Dec 2026)', () => {
+  // With Bookcase locked the last container topped up to 85.2%; unlocked
+  // it took 3 bookcases where 5 bedside tables filled more, and fell to 85.1%.
+  const types = D.defaultContainers().map(t => Object.assign({}, t, { enabled: t.code === '20GP' }));
+  const order = locked => [
+    { id: 'a', name: 'Bedside table', l: 81.5, w: 45, h: 21.5, weight: 14, qty: 500, tippable: true, maxChange: 5 },
+    { id: 'b', name: 'Bookcase', l: 74, w: 51, h: 32, weight: 19, qty: 200, tippable: true, locked: locked },
+    { id: 'c', name: 'Futon', l: 200, w: 116, h: 25, weight: 48, qty: 37, tippable: false },
+  ];
+  const s = { kpi: 84, maxChange: 5, gap: 5, heavyLow: true, balance: true };
+  const held = P.optimise(order(true), types, s).topUp, free = P.optimise(order(false), types, s).topUp;
+  assert(held.feasible && free.feasible);
+  free.containers.forEach(c => checkContainer(c, 5));
+  assert(free.minFill >= held.minFill - 1e-9, 'unlocked ' + free.minFill + ' is emptier than locked ' + held.minFill);
+  assert(free.meetsKpi, 'the top-up reaches 84%');
+});
+
 console.log(failures ? failures + ' failed' : 'all passed');
 process.exit(failures ? 1 : 0);

@@ -103,6 +103,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .rule-control { display: flex; align-items: center; gap: 10px; min-height: 34px; }
 .rule-control input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .rule-value { font: 600 22px/1 var(--display); font-variant-numeric: tabular-nums; min-width: 3.2ch; text-align: right; }
+.rule-note { font-size: 11.5px; line-height: 1.3; color: var(--ink-2); max-width: 34ch; }
 .rule-types { gap: 8px; }
 .rule-weight { gap: 4px; }
 .rule-weight .check { font-size: 13px; gap: 7px; white-space: nowrap; }
@@ -225,15 +226,15 @@ body.dragging-product .order.drop-over .order-drop { background: var(--accent-so
 .state.good { background: var(--good-soft); color: var(--good); }
 .state.bad { background: var(--bad-soft); color: var(--bad); }
 .state.none { background: var(--line); color: var(--ink-2); }
-.option-summary { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.option-summary:empty { display: none; }
+.option-summary { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; min-height: 1.45em; }
 .tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font: 600 11px/1.4 var(--display); letter-spacing: 0.08em; text-transform: uppercase; }
 .tag.pick { background: var(--accent); color: var(--accent-ink); }
 .pill { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin-top: 4px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .pill.good { background: var(--good-soft); color: var(--good); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 .pill.none { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line); }
-.advice { font-size: 14px; color: var(--ink); max-width: 75ch; }
+/* Room for four lines whatever the message says, so the picture under it stays where it is. */
+.advice { font-size: 14px; color: var(--ink); max-width: 75ch; min-height: 5.8em; min-height: 4lh; }
 .advice .link { margin-left: 6px; }
 .advice.warn { color: var(--warn); }
 
@@ -309,7 +310,13 @@ body.dragging-product .order.drop-over .order-drop { background: var(--accent-so
 .table td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
 .table th:first-child, .table td:first-child { padding-left: 14px; }
 .table th:last-child, .table td:last-child { padding-right: 14px; }
-.order-table { min-width: 0; }
+/* Every column but the product's has a set width, so nothing moves as the figures change. */
+.order-table { min-width: 500px; table-layout: fixed; }
+.order-table .c-qty { width: 138px; }
+.order-table .c-lock { width: 42px; }
+.order-table .c-limit { width: 64px; }
+.order-table .c-planned { width: 100px; }
+.order-table .c-end { width: 38px; }
 .order-table th, .order-table td { padding-left: 4px; padding-right: 4px; }
 .order-table th:first-child, .order-table td:first-child { padding-left: 12px; }
 .order-table th:last-child, .order-table td:last-child { padding-right: 10px; }
@@ -344,6 +351,8 @@ body.dragging-product .order.drop-over .order-drop { background: var(--accent-so
 }
 .cell-input::-webkit-outer-spin-button, .cell-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .cell-input.narrow { width: 4.2ch; }
+/* Seven figures in view. */
+.qty .cell-input { width: calc(7ch + 18px); }
 .cell-input:disabled { opacity: 0.45; }
 .cell-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
 .lock {

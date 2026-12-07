@@ -26,6 +26,11 @@ shows what it would take to fill every container properly.
   reordered, mirrored or centred; a part load is loaded lower and further
   along the floor). Balancing never changes which cartons are loaded. Needs
   each product's weight; cartons with none are left out and counted.
+- **One product per stack** — off by default. On, nothing is put on top of a
+  different product: every stack is one product from the floor up. Products
+  still stand side by side and one behind another. Simpler to load; on 200
+  made-up furniture orders it costs about 2 points of fill and 3% more
+  containers (the example order goes from 2 containers to 3).
 - **3D** — the loaded container and each carton, turning, like the app.
 
 - **Business accounts** — Sign in (a link is emailed; no password) to work in
