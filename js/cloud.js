@@ -74,9 +74,12 @@
   /** Works out who is signed in and which businesses they belong to. */
   async function refresh() {
     var session = unwrap(await client.auth.getSession()).session;
+    var before = Cloud.user ? Cloud.user.id : null;
     Cloud.user = session ? { id: session.user.id, email: session.user.email || '' } : null;
-    Cloud.businesses = [];
-    Cloud.business = null;
+    // The same person looked up again (signing in sets this off several
+    // times in a row) keeps their business while the answer is fetched:
+    // the page may be half way through loading its products.
+    if (!Cloud.user || Cloud.user.id !== before) { Cloud.businesses = []; Cloud.business = null; }
     if (Cloud.user) {
       // Before the rules are installed these calls fail, and nothing is enforced.
       try {
@@ -90,19 +93,20 @@
       var answer = await client.from('members').select('role, business:businesses(id, name, plan_status, stripe_customer_id)').eq('user_id', Cloud.user.id);
       if (answer.error) answer = await client.from('members').select('role, business:businesses(id, name)').eq('user_id', Cloud.user.id);
       var rows = unwrap(answer);
-      Cloud.businesses = rows.filter(function (r) { return r.business; }).map(function (r) {
+      var found = rows.filter(function (r) { return r.business; }).map(function (r) {
         return { id: r.business.id, name: r.business.name, role: r.role, plan: r.business.plan_status, billed: !!r.business.stripe_customer_id };
       }).sort(function (a, b) { return a.name.localeCompare(b.name); });
-      await access();
+      await access(found);
       // A subscription from the iPhone app that has run out here may have
       // renewed since: ask the server to look, once per visit.
-      if (!lookedAgain && Cloud.plan && Cloud.plan.source === 'apple' && Cloud.businesses.some(function (b) { return b.access === false; })) {
+      if (!lookedAgain && Cloud.plan && Cloud.plan.source === 'apple' && found.some(function (b) { return b.access === false; })) {
         lookedAgain = true;
-        try { await client.functions.invoke('apple-subscription', { body: {} }); await access(); } catch (ignore) { /* stays as it was */ }
+        try { await client.functions.invoke('apple-subscription', { body: {} }); await access(found); } catch (ignore) { /* stays as it was */ }
       }
       var wanted = null;
       try { wanted = root.localStorage.getItem(CHOICE); } catch (ignore) { /* storage is off */ }
-      Cloud.business = Cloud.businesses.filter(function (b) { return b.id === wanted; })[0] || Cloud.businesses[0] || null;
+      Cloud.businesses = found;
+      Cloud.business = found.filter(function (b) { return b.id === wanted; })[0] || found[0] || null;
     }
     Cloud.ready = true;
   }
@@ -112,13 +116,12 @@
    login itself carries (from the iPhone app's subscription). Left
    undefined until supabase/access.sql is installed.
   */
-  async function access() {
-    Cloud.plan = null;
+  async function access(businesses) {
     var plan = await client.from('user_plans').select('source, status, expires_at').maybeSingle();
-    if (!plan.error) Cloud.plan = plan.data || null;
-    for (var i = 0; i < Cloud.businesses.length; i++) {
-      var answer = await client.rpc('has_access', { business: Cloud.businesses[i].id });
-      Cloud.businesses[i].access = answer.error ? undefined : !!answer.data;
+    Cloud.plan = plan.error ? null : plan.data || null;
+    for (var i = 0; i < businesses.length; i++) {
+      var answer = await client.rpc('has_access', { business: businesses[i].id });
+      businesses[i].access = answer.error ? undefined : !!answer.data;
     }
   }
 
@@ -239,11 +242,14 @@
 
   // ---- products ----
   Cloud.products = async function () {
+    // Noted before anything is waited for: the business must be the one
+    // that was showing when the products were asked for.
+    var business = Cloud.business.id;
     if (Cloud.stacking === undefined) {
       var probe = await client.from('products').select('top_load_kg').limit(1);
       Cloud.stacking = !probe.error;
     }
-    var rows = unwrap(await client.from('products').select('*').eq('business_id', Cloud.business.id).order('name'));
+    var rows = unwrap(await client.from('products').select('*').eq('business_id', business).order('name'));
     return rows.map(fromRow);
   };
 
