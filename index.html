@@ -25,8 +25,9 @@
     <div class="top-actions">
       <span class="account" id="account" hidden></span>
       <button type="button" class="btn quiet" id="btn-sample">Load example</button>
-      <label class="btn quiet" for="file-import" tabindex="0" id="lbl-import">Import products</label>
+      <button type="button" class="btn quiet" id="btn-import">Import products</button>
       <input type="file" id="file-import" accept=".json,.csv,.txt,application/json,text/csv" hidden>
+      <button type="button" class="btn quiet" id="btn-export" title="Saves every container in the plan on screen as an Excel file">Export plan</button>
       <button type="button" class="btn solid" id="btn-copy" title="Copies the plan for the container on screen, ready to paste into an email">Copy plan</button>
     </div>
   </div>
@@ -89,6 +90,9 @@
         <span class="hint" id="lib-count"></span>
       </div>
       <p class="hint lib-hint">Drag a product into the order, or press +.</p>
+      <div class="lib-search" id="lib-search-box" hidden>
+        <input type="search" id="lib-search" placeholder="Search products" aria-label="Search products by name, SKU or notes" autocomplete="off" spellcheck="false">
+      </div>
       <div class="lib-list" id="lib-list"></div>
     </section>
 
@@ -158,7 +162,7 @@
   </div>
 
   <footer class="foot">
-    <p>Prototype. Plans are worked out in your browser and kept on this device only. A carton always stands on the floor or wholly on the cartons beneath it; weight spread, axle limits and load restraint are not checked.</p>
+    <p>Plans are worked out in your browser. Your order is kept on this device; when you are signed in, your products are kept in your business's account. A carton always stands on the floor or wholly on the cartons beneath it; weight spread, axle limits and load restraint are not checked.</p>
   </footer>
 </main>
 
@@ -227,12 +231,12 @@
     </form>
     <form class="invite" id="password-form">
       <div class="field wide-field">
-        <label for="new-password">Your password, to sign in without an emailed link</label>
-        <input type="password" id="new-password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
+        <label for="new-password">Set or change your password</label>
+        <input type="password" id="new-password" autocomplete="new-password" minlength="8" placeholder="New password, at least 8 characters" required>
       </div>
-      <span></span>
-      <button type="submit" class="btn quiet">Save password</button>
+      <button type="submit" class="btn quiet">Save new password</button>
     </form>
+    <p class="hint">The password you have now is never shown, so this box is always empty. Leave it empty to keep your password as it is.</p>
     <p class="sheet-note" id="team-note" hidden></p>
     <div class="sheet-actions">
       <button type="button" class="btn quiet" id="team-billing" hidden>Manage subscription</button>
@@ -258,6 +262,58 @@
     </div>
   </div>
 </div>
+<div class="sheet" id="import-sheet" hidden>
+  <div class="sheet-card import-card">
+    <h2>Import products</h2>
+    <p class="hint" id="import-where"></p>
+    <p>Choose a <b>CSV file</b> with one product on each row. The first row holds the column names below. Columns can be in any order, and any others are ignored.</p>
+    <div class="scroll-x">
+      <table class="table import-table">
+        <thead><tr><th class="left">Column</th><th class="left">What goes in it</th></tr></thead>
+        <tbody>
+          <tr><td>Name</td><td>The product's name.</td></tr>
+          <tr><td>SKU</td><td>Your code for it. May be left empty.</td></tr>
+          <tr><td>Length cm<br>Width cm<br>Height cm</td><td>The size of one carton, in centimetres. A row without all three is skipped.</td></tr>
+          <tr><td>Weight kg</td><td>The weight of one full carton. May be left empty, but weight limits and balance need it.</td></tr>
+          <tr><td>Quantity</td><td>Cartons to put on the order straight away. Empty adds the product without ordering any.</td></tr>
+          <tr><td>Max weight on top kg</td><td>The most one carton can carry. Empty for no limit; 0 for nothing on top.</td></tr>
+          <tr><td>May be loaded on its side</td><td>yes or no. Empty means no.</td></tr>
+          <tr><td>Notes</td><td>Anything worth knowing about the product. May be left empty.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">The template has these columns and two example rows: replace the examples with your own products. In Excel, keep it as a CSV file when you save. Every row is added as a new product, so leave out products you already have.</p>
+    <p class="hint">The file from the iPhone app works too: Settings, Business API, Export all products as JSON.</p>
+    <div class="sheet-actions">
+      <button type="button" class="btn quiet" id="import-cancel">Cancel</button>
+      <button type="button" class="btn quiet" id="import-template">Download the template</button>
+      <button type="button" class="btn solid" id="import-choose">Choose a file</button>
+    </div>
+  </div>
+</div>
+<div class="sheet" id="edit-sheet" hidden>
+  <form class="sheet-card edit-card" id="edit-form" novalidate>
+    <h2 id="edit-title"></h2>
+    <p class="hint" id="edit-hint"></p>
+    <div class="fields">
+      <div class="field wide"><label for="e-name">Name</label><input type="text" id="e-name" maxlength="200" autocomplete="off"></div>
+      <div class="field"><label for="e-sku">SKU</label><input type="text" id="e-sku" maxlength="80" autocomplete="off"></div>
+      <div class="field"><label for="e-l">Length cm</label><input type="number" id="e-l" min="0" max="2000" step="0.1" inputmode="decimal"></div>
+      <div class="field"><label for="e-w">Width cm</label><input type="number" id="e-w" min="0" max="2000" step="0.1" inputmode="decimal"></div>
+      <div class="field"><label for="e-h">Height cm</label><input type="number" id="e-h" min="0" max="2000" step="0.1" inputmode="decimal"></div>
+      <div class="field"><label for="e-weight">Weight kg</label><input type="number" id="e-weight" min="0" step="0.1" inputmode="decimal"></div>
+      <div class="field wide"><label for="e-top">Max weight on top kg</label><input type="number" id="e-top" min="0" step="0.1" inputmode="decimal" placeholder="No limit" title="The most weight one carton can carry on top of it. Leave empty for no limit of its own; 0 means nothing may be stacked on it."></div>
+      <div class="field full"><label class="check" for="e-tip"><input type="checkbox" id="e-tip">May be loaded on its side or end</label></div>
+      <div class="field full"><label for="e-notes">Notes</label><textarea id="e-notes" rows="3" maxlength="2000" placeholder="Anything worth knowing about this product"></textarea></div>
+    </div>
+    <p class="sheet-note" id="edit-note" hidden></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn quiet danger" id="edit-remove">Remove product</button>
+      <button type="button" class="btn quiet" id="edit-cancel">Cancel</button>
+      <button type="submit" class="btn solid" id="edit-save">Save</button>
+    </div>
+  </form>
+</div>
 <div class="sheet" id="add-sheet" hidden>
   <form class="sheet-card" id="add-form">
     <h2 id="add-title"></h2>
@@ -276,6 +332,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/packer.js"></script>
 <script src="js/data.js"></script>
+<script src="js/export.js"></script>
 <script src="js/scene.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="js/config.js"></script>

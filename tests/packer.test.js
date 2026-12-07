@@ -151,6 +151,21 @@ test('reads the app\'s JSON export and a CSV', () => {
   assert.strictEqual(b.skipped, 1);
 });
 
+test('the products template reads back as it was written', () => {
+  const X = require('../js/export.js');
+  const rows = D.templateRows();
+  const read = D.parseProducts('\uFEFF' + X.csv(rows), 0);
+  assert.strictEqual(read.products.length, 2);
+  assert.strictEqual(read.skipped, 0);
+  const [a, b] = read.products;
+  assert.deepStrictEqual([a.name, a.sku, a.l, a.w, a.h, a.weight, a.qty, a.topLoad, a.tippable, a.notes], ['Example: bedside table', 'BST-01', 81.5, 45, 21.5, 14, 460, null, true, 'Fragile, keep dry']);
+  assert.deepStrictEqual([b.name, b.sku, b.l, b.w, b.h, b.weight, b.qty, b.topLoad, b.tippable, b.notes], ['Example: bookcase', 'BKC-01', 74, 51, 32, 19, 0, 60, false, '']);
+  // Excel in some countries writes semicolons; a name may hold a comma.
+  const semi = 'Name;Length cm;Width cm;Height cm;May be loaded on its side\r\n"Sofa, 3 seat";200;90;80;Y\r\n';
+  const c = D.parseProducts(semi, 0).products[0];
+  assert.deepStrictEqual([c.name, c.l, c.tippable], ['Sofa, 3 seat', 200, true]);
+});
+
 test('the example has a library with more products than the order', () => {
   const s = D.sampleState();
   assert.strictEqual(s.products.length, 5);

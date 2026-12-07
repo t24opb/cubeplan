@@ -37,6 +37,9 @@
 
   var COLOURS = ['#C98B4E', '#3F7DB6', '#5E9E6B', '#C9573B', '#8468B8', '#D9AE3C', '#3F9C9E', '#B4557C', '#73808D', '#96703F'];
 
+  /** The longest a product's notes may be, in characters. */
+  var NOTES_MAX = 2000;
+
   var nextId = 1;
   function newId() { return 'p' + Date.now().toString(36) + (nextId++); }
 
@@ -54,6 +57,8 @@
       // The most weight (kg) one carton can take on top; null = no limit of its own.
       topLoad: (fields.topLoad === undefined || fields.topLoad === null || fields.topLoad === '' || !(+fields.topLoad >= 0)) ? null : +fields.topLoad,
       colour: fields.colour || COLOURS[index % COLOURS.length],
+      // Anything worth knowing about the product, in the business's own words.
+      notes: String(fields.notes === undefined || fields.notes === null ? '' : fields.notes).slice(0, NOTES_MAX),
     };
   }
 
@@ -104,10 +109,26 @@
     return undefined;
   }
 
+  /** A yes-or-no cell: yes, y, true and 1 are yes; anything else, or nothing, is no. */
+  function yes(value) {
+    return value === true || /^(yes|y|true|1)$/i.test(String(value === undefined || value === null ? '' : value).trim());
+  }
+
+  // The columns of a products file, in the order the template has them,
+  // and two rows to show how they are filled in.
+  var TEMPLATE = [
+    ['Name', 'SKU', 'Length cm', 'Width cm', 'Height cm', 'Weight kg', 'Quantity', 'Max weight on top kg', 'May be loaded on its side', 'Notes'],
+    ['Example: bedside table', 'BST-01', 81.5, 45, 21.5, 14, 460, '', 'yes', 'Fragile, keep dry'],
+    ['Example: bookcase', 'BKC-01', 74, 51, 32, 19, '', 60, 'no', ''],
+  ];
+  function templateRows() { return TEMPLATE.map(function (row) { return row.slice(); }); }
+
   /**
    Reads products from a file's text: the app's "Export all products as
-   JSON" file, or a CSV with a header row (name, sku, length, width,
-   height in cm, weight in kg, quantity). Returns { products, skipped }.
+   JSON" file, or a CSV with a header row (the template's columns: name,
+   sku, length, width and height in cm, weight in kg, quantity, max
+   weight on top in kg, may be loaded on its side, notes). Columns may be in
+   any order and others are ignored. Returns { products, skipped }.
   */
   function parseProducts(text, startIndex) {
     var rows = [];
@@ -124,6 +145,8 @@
           weight: p.weightKg !== undefined ? p.weightKg : p.weight,
           topLoad: p.maxWeightOnTopKg !== undefined ? p.maxWeightOnTopKg : p.topLoad,
           qty: p.quantity !== undefined ? p.quantity : p.qty,
+          tippable: p.tippable === undefined ? undefined : yes(p.tippable),
+          notes: p.notes,
         });
       });
     } else {
@@ -142,6 +165,8 @@
           weight: pick(row, ['weightkg', 'weight', 'kg']),
           topLoad: pick(row, ['maxweightontopkg', 'maxweightontop', 'weightontop', 'topload', 'stackinglimitkg', 'stackinglimit', 'maxtopload']),
           qty: pick(row, ['quantity', 'qty', 'cartons', 'orderqty', 'ordered']),
+          tippable: yes(pick(row, ['maybeloadedonitsside', 'maybeloadedonitssideorend', 'onitsside', 'tippable', 'maybetipped', 'canbetipped'])),
+          notes: pick(row, ['notes', 'note', 'comments', 'comment']),
         });
       });
     }
@@ -156,7 +181,7 @@
   var api = {
     COLOURS: COLOURS, product: product, sampleProducts: sampleProducts,
     defaultContainers: defaultContainers, parseProducts: parseProducts, newId: newId,
-    sampleState: sampleState, orderLine: orderLine,
+    sampleState: sampleState, orderLine: orderLine, templateRows: templateRows, NOTES_MAX: NOTES_MAX,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SPData = api;

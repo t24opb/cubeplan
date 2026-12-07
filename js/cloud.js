@@ -57,6 +57,7 @@
       id: row.id, name: row.name, sku: row.sku || '', l: +row.length_cm, w: +row.width_cm, h: +row.height_cm,
       weight: +row.weight_kg || 0, tippable: !!row.tippable, colour: row.colour || null, qty: 0,
       topLoad: row.top_load_kg === null || row.top_load_kg === undefined ? null : +row.top_load_kg,
+      notes: row.notes || '',
     };
   }
   function toRow(item) {
@@ -68,6 +69,8 @@
     };
     // Stacking limits are shared once the database has the column for them (supabase/stacking.sql).
     if (Cloud.stacking) row.top_load_kg = item.topLoad === null || item.topLoad === undefined ? null : Math.round(item.topLoad * 100) / 100;
+    // So are notes (supabase/notes.sql).
+    if (Cloud.hasNotes) row.notes = item.notes ? String(item.notes).slice(0, 2000) : null;
     return row;
   }
 
@@ -248,6 +251,10 @@
     if (Cloud.stacking === undefined) {
       var probe = await client.from('products').select('top_load_kg').limit(1);
       Cloud.stacking = !probe.error;
+    }
+    if (Cloud.hasNotes === undefined) {
+      var notes = await client.from('products').select('notes').limit(1);
+      Cloud.hasNotes = !notes.error;
     }
     var rows = unwrap(await client.from('products').select('*').eq('business_id', business).order('name'));
     return rows.map(fromRow);

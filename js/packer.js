@@ -916,7 +916,7 @@
 
   var api = {
     orientations: orientations, bounds: bounds, plan: plan, optimise: optimise,
-    changeNeeded: changeNeeded, cartons: cartons, typeVolume: typeVolume, roomFor: roomFor, rowSize: rowSize,
+    changeNeeded: changeNeeded, cartons: cartons, loadingOrder: loadingOrder, typeVolume: typeVolume, roomFor: roomFor, rowSize: rowSize,
     balanceOf: balanceOf, HALF_LIMIT: HALF_LIMIT, SIDE_LIMIT: SIDE_LIMIT,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

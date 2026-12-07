@@ -4,7 +4,7 @@
 */
 (function () {
   'use strict';
-  var P = window.SPPacker, D = window.SPData;
+  var P = window.SPPacker, D = window.SPData, X = window.SPExport;
   // The key keeps the product's first name so plans saved before the
   // rename are still found.
   var KEY = 'smartpallet.containerBuilder.v1';
@@ -25,7 +25,8 @@
     var sample = D.sampleState();
     return { library: sample.library, products: sample.products, types: D.defaultContainers(), settings: { kpi: 85, maxChange: 5, gap: 5, heavyLow: true, balance: true }, choice: 'auto', example: true };
   }
-  var CARTON_FIELDS = ['name', 'sku', 'l', 'w', 'h', 'weight', 'topLoad', 'tippable', 'colour'];
+  var CARTON_FIELDS = ['name', 'sku', 'l', 'w', 'h', 'weight', 'topLoad', 'tippable', 'colour', 'notes'];
+  var EDIT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.2l2.5 2.5-7.6 7.6-3.2.7.7-3.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   /** A library product with the same carton as an order line. */
   function libraryCopy(line) {
     var item = { id: D.newId(), qty: 0 };
@@ -192,22 +193,127 @@
       '<polygon fill="#fff" fill-opacity="0.28" points="' + points(['z', 'xz', 'xyz', 'yz']) + '"/></svg>';
   }
 
+  /**
+   The products the search box asks for: every word typed must be
+   somewhere in the product's name, SKU or notes, as a whole word or any
+   part of one. Nothing typed is every product.
+  */
+  function searched() {
+    var words = $('lib-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return state.library;
+    return state.library.filter(function (item) {
+      var text = [item.name, item.sku, item.notes].join(' ').toLowerCase();
+      return words.every(function (word) { return text.indexOf(word) >= 0; });
+    });
+  }
   function renderLibrary() {
-    var count = state.library.length ? state.library.length + (state.library.length === 1 ? ' product' : ' products') : '';
+    var all = state.library.length, found = searched();
+    var count = all ? (found.length < all ? found.length + ' of ' : '') + all + (all === 1 ? ' product' : ' products') : '';
     $('lib-count').textContent = inBusiness() ? Cloud.business.name + (count ? ' · ' + count : '') : count;
-    var mayRemove = !inBusiness() || Cloud.isAdmin();
-    $('lib-list').innerHTML = state.library.map(function (item) {
+    $('lib-search-box').hidden = !all;
+    $('lib-list').innerHTML = found.map(function (item) {
       var line = lineFor(item.id);
       return '<div class="lib-item" draggable="true" data-lib="' + item.id + '" title="Drag onto the container">' +
         '<span class="lib-box">' + cartonDrawing(item.l, item.w, item.h, item.colour, photos[item.id]) + '</span>' +
-        '<span><span class="lib-name">' + esc(item.name) + '</span><span class="lib-size">' + esc(num(item.l) + ' × ' + num(item.w) + ' × ' + num(item.h) + ' cm') + '</span>' +
+        '<span><span class="lib-name">' + esc(item.name) + (item.sku ? ' <span class="lib-sku">' + esc(item.sku) + '</span>' : '') + '</span><span class="lib-size">' + esc(num(item.l) + ' × ' + num(item.w) + ' × ' + num(item.h) + ' cm') + '</span>' +
+        (item.notes ? '<span class="lib-note" title="' + esc(item.notes) + '">' + esc(item.notes) + '</span>' : '') +
         (line && line.qty > 0 ? '<span class="lib-in">' + int(line.qty) + ' in the load</span>' : '') + '</span>' +
-        '<span class="lib-actions"><button type="button" class="lib-btn" data-act="add" aria-label="Add ' + esc(item.name) + ' to the load" title="Add to the load">+</button>' +
-        (line || !mayRemove ? '' : '<button type="button" class="lib-btn remove" data-act="forget" aria-label="Remove ' + esc(item.name) + ' from the library" title="Remove from the library">×</button>') +
+        '<span class="lib-actions"><button type="button" class="lib-btn add" data-act="add" aria-label="Add ' + esc(item.name) + ' to the load" title="Add to the load">+</button>' +
+        '<button type="button" class="lib-btn edit" data-act="edit" aria-label="Edit ' + esc(item.name) + '" title="Edit this product, or remove it">' + EDIT_ICON + '</button>' +
         '</span></div>';
-    }).join('') || '<p class="lib-empty">' + (inBusiness()
-      ? 'No products set up for ' + esc(Cloud.business.name) + ' yet. Import a file from the app, or use Add a product in the order.'
-      : 'No products yet. Import a file from the app, or add a product to the order.') + '</p>';
+    }).join('') || '<p class="lib-empty">' + (all
+      ? 'No product has “' + esc($('lib-search').value.trim()) + '” in its name, SKU or notes.'
+      : inBusiness()
+        ? 'No products set up for ' + esc(Cloud.business.name) + ' yet. Use Import products, or Add a product in the order.'
+        : 'No products yet. Use Import products, or add a product to the order.') + '</p>';
+  }
+
+  /** A product from the Products box, opened to be changed. */
+  var editing = null;
+  function openEdit(libId) {
+    var item = libraryItem(libId);
+    if (!item) return;
+    editing = libId;
+    $('edit-title').textContent = 'Edit ' + item.name;
+    $('edit-hint').textContent = inBusiness()
+      ? 'Saved for everyone at ' + Cloud.business.name + '.' + (Cloud.hasNotes ? '' : ' Notes are kept in this browser only for now.')
+      : 'Saved in this browser.';
+    function blankable(value) { return value === null || value === undefined ? '' : value; }
+    $('e-name').value = item.name; $('e-sku').value = item.sku || '';
+    $('e-l').value = item.l; $('e-w').value = item.w; $('e-h').value = item.h;
+    $('e-weight').value = item.weight > 0 ? item.weight : '';
+    $('e-top').value = blankable(item.topLoad);
+    $('e-tip').checked = !!item.tippable;
+    $('e-notes').value = item.notes || '';
+    note('edit-note', '');
+    $('edit-save').disabled = false;
+    // A product on the order is taken off the order first; in a
+    // business only an admin removes a product.
+    var remove = $('edit-remove'), onOrder = !!lineFor(libId), allowed = !inBusiness() || Cloud.isAdmin();
+    remove.hidden = !allowed;
+    remove.disabled = onOrder;
+    remove.title = onOrder ? 'Take it off the order first' : inBusiness() ? 'Removes it for everyone at ' + Cloud.business.name : 'Removes it from the library';
+    $('edit-sheet').hidden = false;
+    $('e-name').focus();
+  }
+  /** Takes a product out of the library, with a way back. */
+  function forget(id) {
+    var index = state.library.indexOf(libraryItem(id)), removed = state.library[index];
+    if (index < 0 || lineFor(id)) return;
+    if (inBusiness()) {
+      // Removed for everyone in the business.
+      Cloud.deleteProduct(id).then(function () {
+        state.library.splice(index, 1);
+        renderLibrary(); save();
+        toast(removed.name + ' removed for everyone at ' + Cloud.business.name + '.', 'Undo', function () {
+          var back = {};
+          Object.keys(removed).forEach(function (key) { back[key] = removed[key]; });
+          back.keepId = true;
+          Cloud.addProducts([back], 'manual').then(function (saved) { state.library.splice(index, 0, saved[0]); renderLibrary(); save(); }).catch(cloudFailed);
+        });
+      }).catch(cloudFailed);
+      return;
+    }
+    state.library.splice(index, 1);
+    edited(); renderLibrary(); save();
+    toast(removed.name + ' removed from the library.', 'Undo', function () { state.library.splice(index, 0, removed); renderLibrary(); save(); });
+  }
+  function saveEdit() {
+    var item = editing && libraryItem(editing);
+    if (!item) { $('edit-sheet').hidden = true; return; }
+    var next = {
+      name: $('e-name').value.trim() || 'Carton', sku: $('e-sku').value.trim(),
+      l: Math.round(+$('e-l').value * 10) / 10, w: Math.round(+$('e-w').value * 10) / 10, h: Math.round(+$('e-h').value * 10) / 10,
+      weight: Math.max(0, +$('e-weight').value || 0),
+      topLoad: $('e-top').value === '' ? null : Math.max(0, +$('e-top').value || 0),
+      tippable: $('e-tip').checked,
+      notes: $('e-notes').value.trim().slice(0, D.NOTES_MAX),
+    };
+    if (!(next.l > 0 && next.w > 0 && next.h > 0)) { note('edit-note', 'The length, width and height must each be more than 0.', true); return; }
+    if (next.l > 2000 || next.w > 2000 || next.h > 2000) { note('edit-note', 'No side may be longer than 2,000 cm.', true); return; }
+    function done() {
+      Object.keys(next).forEach(function (key) { item[key] = next[key]; });
+      // The same carton on the order follows.
+      state.products.forEach(function (line) {
+        if (line.lib === item.id) CARTON_FIELDS.forEach(function (key) { line[key] = item[key]; });
+      });
+      editing = null;
+      $('edit-sheet').hidden = true;
+      edited();
+      renderOrder(); recalc(true);
+      toast(item.name + ' saved.');
+    }
+    if (!inBusiness()) { done(); return; }
+    var sent = {};
+    Object.keys(item).forEach(function (key) { sent[key] = item[key]; });
+    Object.keys(next).forEach(function (key) { sent[key] = next[key]; });
+    clearTimeout(shareTimers[item.id]);
+    $('edit-save').disabled = true;
+    note('edit-note', 'Saving…');
+    Cloud.updateProduct(sent).then(done).catch(function (error) {
+      $('edit-save').disabled = false;
+      note('edit-note', 'That could not be saved for your business: ' + (error && error.message ? error.message : 'no connection') + '.', true);
+    });
   }
 
   /** Asks how many cartons of a library product to add, offering what fits. */
@@ -282,6 +388,7 @@
           field('', 'Weight kg', 'weight', 'number', p.weight) +
           field('wide', 'Max weight on top kg', 'topLoad', 'number', p.topLoad).replace('<input', '<input placeholder="No limit" title="The most weight one carton can carry on top of it. Leave empty for no limit of its own; 0 means nothing may be stacked on it."') +
           '<div class="field full"><label class="check" for="d-tip" style="font:inherit;letter-spacing:0;text-transform:none;color:inherit"><input type="checkbox" id="d-tip" data-f="tippable"' + (p.tippable ? ' checked' : '') + '>May be loaded on its side or end</label></div>' +
+          '<div class="field full"><label for="d-notes">Notes</label><textarea id="d-notes" data-f="notes" rows="2" maxlength="' + D.NOTES_MAX + '" placeholder="Anything worth knowing about this product">' + esc(p.notes || '') + '</textarea></div>' +
           '<div class="detail-foot"><span id="d-vol"></span><button type="button" class="btn quiet small danger" data-act="remove">Remove product</button></div>' +
           '</div></div></td></tr>';
       }
@@ -689,6 +796,12 @@
       state.library.forEach(function (item) { if (item.topLoad !== null && item.topLoad !== undefined) limits[item.id] = item.topLoad; });
       items.forEach(function (item) { item.topLoad = limits[item.id] === undefined ? null : limits[item.id]; });
     }
+    // The same for notes.
+    if (!Cloud.hasNotes) {
+      var kept = {};
+      state.library.forEach(function (item) { if (item.notes) kept[item.id] = item.notes; });
+      items.forEach(function (item) { item.notes = kept[item.id] || ''; });
+    }
     state.library = items;
     loadPhotos(items);
     // A product a colleague has changed is changed here too; one they
@@ -980,6 +1093,120 @@
     } else fallback();
   }
 
+  // ---------- export ----------
+  /** Hands the browser a file to save. */
+  function download(name, content, type) {
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([content], { type: type }));
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
+  }
+
+  /**
+   The plan on screen as the sheets of an Excel workbook: every
+   container, what goes in each, the order beside what is planned, and
+   the blocks of each container in the order they are loaded.
+  */
+  function planSheets() {
+    var shown = plan();
+    if (!shown || !shown.containers.length) return null;
+    function round(n, places) { var k = Math.pow(10, places); return Math.round(n * k) / k; }
+    function blankable(n) { return n > 0 ? n : ''; }
+    var conts = shown.containers;
+    var anyCost = conts.some(function (c) { return c.type.cost > 0; });
+    var anyBalance = conts.some(function (c) { return !!c.balance; });
+
+    var containers = {
+      name: 'Containers',
+      columns: [{ title: 'Container', width: 10 }, { title: 'Type', width: 18 }, { title: 'Utilisation %', width: 13 }, { title: 'Volume m³', width: 11 },
+        { title: 'Capacity m³', width: 12 }, { title: 'Weight kg', width: 11 }, { title: 'Payload kg', width: 11 }, { title: 'Cartons', width: 9 }, { title: 'Products', width: 9 }],
+      rows: conts.map(function (c, i) {
+        return [i + 1, c.type.name, Math.floor(c.use * 1000 + 1e-6) / 10, round(c.volume / 1e6, 2), round(c.capacity / 1e6, 2),
+          blankable(round(c.weight, 1)), blankable(c.type.payload), c.cartons, Object.keys(c.counts).length];
+      }),
+    };
+    if (anyCost) {
+      containers.columns.push({ title: 'Freight cost', width: 12 });
+      conts.forEach(function (c, i) { containers.rows[i].push(blankable(c.type.cost)); });
+    }
+    if (anyBalance) {
+      containers.columns.push({ title: 'Weight in the front half %', width: 23 }, { title: 'Weight on the heavier side %', width: 25 });
+      conts.forEach(function (c, i) {
+        var b = c.balance;
+        containers.rows[i].push(b ? Math.round(b.front * 100) : '', b ? Math.round(Math.max(b.left, 1 - b.left) * 100) : '');
+      });
+    }
+
+    var cartonColumns = [{ title: 'Length cm', width: 10 }, { title: 'Width cm', width: 10 }, { title: 'Height cm', width: 10 }, { title: 'Carton weight kg', width: 15 }];
+    function carton(p) { return [p.l || '', p.w || '', p.h || '', blankable(p.weight)]; }
+
+    var load = {
+      name: 'Load',
+      columns: [{ title: 'Container', width: 10 }, { title: 'Type', width: 18 }, { title: 'Product', width: 32 }, { title: 'SKU', width: 14 }, { title: 'Cartons', width: 9 }]
+        .concat(cartonColumns, [{ title: 'Total weight kg', width: 14 }, { title: 'Total volume m³', width: 14 }, { title: 'Notes', width: 40 }]),
+      rows: [],
+    };
+    conts.forEach(function (c, i) {
+      Object.keys(c.counts).map(function (id) { return { p: product(id) || {}, n: c.counts[id] }; })
+        .sort(function (a, b) { return b.n - a.n; })
+        .forEach(function (row) {
+          var p = row.p;
+          load.rows.push([i + 1, c.type.name, p.name || 'Product', p.sku || '', row.n].concat(carton(p),
+            [p.weight > 0 ? round(row.n * p.weight, 1) : '', p.l ? round(row.n * p.l * p.w * p.h / 1e6, 3) : '', p.notes || '']));
+        });
+    });
+
+    var lines = {};
+    (shown.lines || []).forEach(function (line) { lines[line.id] = line; });
+    var tooBig = result ? result.oversize.map(function (p) { return p.id; }) : [];
+    var order = {
+      name: 'Order',
+      columns: [{ title: 'Product', width: 32 }, { title: 'SKU', width: 14 }, { title: 'Ordered', width: 10 }, { title: 'Planned', width: 10 }, { title: 'Change', width: 9 }]
+        .concat(cartonColumns, [{ title: 'Remark', width: 34 }, { title: 'Notes', width: 40 }]),
+      rows: [],
+    };
+    state.products.forEach(function (p) {
+      var line = lines[p.id], big = tooBig.indexOf(p.id) >= 0;
+      if (!line && !big) return;
+      order.rows.push([p.name, p.sku || '', line ? line.ordered : p.qty, line ? line.planned : 0, line ? line.change : -p.qty].concat(carton(p),
+        [big ? 'Too big for the containers allowed' : '', p.notes || '']));
+    });
+
+    var blocks = {
+      name: 'Loading order',
+      columns: [{ title: 'Container', width: 10 }, { title: 'Type', width: 18 }, { title: 'Step', width: 7 }, { title: 'Product', width: 32 }, { title: 'SKU', width: 14 },
+        { title: 'Cartons', width: 9 }, { title: 'Rows deep', width: 10 }, { title: 'Across', width: 8 }, { title: 'High', width: 7 },
+        { title: 'Carton along cm', width: 15 }, { title: 'Carton across cm', width: 15 }, { title: 'Carton up cm', width: 13 },
+        { title: 'From the closed end cm', width: 21 }, { title: 'From the side wall cm', width: 20 }, { title: 'Off the floor cm', width: 15 }, { title: 'Remark', width: 16 }],
+      rows: [],
+    };
+    conts.forEach(function (c, i) {
+      P.loadingOrder(c.blocks).forEach(function (b, step) {
+        var p = product(b.id) || {};
+        blocks.rows.push([i + 1, c.type.name, step + 1, p.name || 'Product', p.sku || '', b.count, b.nx, b.ny, b.nz,
+          round(b.a, 1), round(b.b, 1), round(b.c, 1), round(b.x, 1), round(b.y, 1), round(b.z, 1), b.tier === 'opt2' ? 'Extra (top-up)' : '']);
+      });
+    });
+    return [containers, load, order, blocks];
+  }
+  function exportPlan() {
+    var sheets = planSheets();
+    if (!sheets) { toast('There is no plan to export yet.'); return; }
+    var now = new Date();
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    var name = 'CubePlanner plan ' + now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()) + '.xlsx';
+    try {
+      download(name, X.workbook(sheets), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      var n = plan().containers.length;
+      toast(plural(n, 'container') + ' saved as ' + name + '. Open it in Excel, Numbers or Google Sheets.');
+    } catch (error) {
+      toast('The plan could not be exported: ' + error.message);
+    }
+  }
+
   // ---------- events ----------
   function bind() {
     $('in-kpi').addEventListener('input', function () {
@@ -1095,6 +1322,7 @@
       else if (f === 'topLoad') p.topLoad = el.value === '' ? null : Math.max(0, +el.value || 0);
       else if (f === 'name') p.name = el.value.trim() || 'Carton';
       else if (f === 'sku') p.sku = el.value.trim();
+      else if (f === 'notes') p.notes = el.value.trim().slice(0, D.NOTES_MAX);
       else p[f] = Math.max(0, +el.value || 0);
       edited();
       updateRowLabel(p);
@@ -1192,12 +1420,29 @@
     body.addEventListener('click', function (e) {
       if (e.target.closest('[data-example]')) loadExample();
     });
-    $('lbl-import').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file-import').click(); }
+    // Import products: what the file should look like, a template, then the file.
+    $('btn-import').addEventListener('click', function () {
+      $('import-where').textContent = inBusiness()
+        ? 'Adds products for everyone at ' + Cloud.business.name + '.'
+        : 'Adds products to the library in this browser.';
+      $('import-sheet').hidden = false;
+      $('import-choose').focus();
+    });
+    $('import-cancel').addEventListener('click', function () { $('import-sheet').hidden = true; });
+    $('import-choose').addEventListener('click', function () { $('file-import').click(); });
+    $('import-template').addEventListener('click', function () {
+      // The mark at the front tells Excel the file is UTF-8.
+      download('CubePlanner products template.csv', '\uFEFF' + X.csv(D.templateRows()), 'text/csv;charset=utf-8');
     });
     $('file-import').addEventListener('change', function () {
       var file = this.files && this.files[0], input = this;
       if (!file) return;
+      $('import-sheet').hidden = true;
+      if (/\.(xlsx?|numbers)$/i.test(file.name)) {
+        toast('That is a spreadsheet file, which cannot be read here. Save it as a CSV file (in Excel: File, Save As, CSV) and import that.');
+        input.value = '';
+        return;
+      }
       var reader = new FileReader();
       reader.onload = function () {
         try {
@@ -1234,7 +1479,7 @@
             (ordered === n ? 'All are on the order.' : ordered ? ordered + ' had a quantity and ' + (ordered === 1 ? 'is' : 'are') + ' on the order.' : 'Drag them onto the container to build a load.') +
             (read.skipped ? ' ' + read.skipped + ' skipped (no size).' : ''));
         } catch (error) {
-          toast(error instanceof SyntaxError ? 'That file could not be read. Use the app\'s JSON export, or a CSV with a header row.' : error.message);
+          toast(error instanceof SyntaxError ? 'That file could not be read. Use a CSV file with the column names in its first row, or the app\'s JSON export.' : error.message);
         }
         input.value = '';
       };
@@ -1248,25 +1493,7 @@
       if (!card || !act) return;
       var id = card.getAttribute('data-lib');
       if (act.getAttribute('data-act') === 'add') { openAdd(id); return; }
-      var index = state.library.indexOf(libraryItem(id)), removed = state.library[index];
-      if (index < 0 || lineFor(id)) return;
-      if (inBusiness()) {
-        // Removed for everyone in the business.
-        Cloud.deleteProduct(id).then(function () {
-          state.library.splice(index, 1);
-          renderLibrary(); save();
-          toast(removed.name + ' removed for everyone at ' + Cloud.business.name + '.', 'Undo', function () {
-            var back = {};
-            Object.keys(removed).forEach(function (key) { back[key] = removed[key]; });
-            back.keepId = true;
-            Cloud.addProducts([back], 'manual').then(function (saved) { state.library.splice(index, 0, saved[0]); renderLibrary(); save(); }).catch(cloudFailed);
-          });
-        }).catch(cloudFailed);
-        return;
-      }
-      state.library.splice(index, 1);
-      edited(); renderLibrary(); save();
-      toast(removed.name + ' removed from the library.', 'Undo', function () { state.library.splice(index, 0, removed); renderLibrary(); save(); });
+      if (act.getAttribute('data-act') === 'edit') openEdit(id);
     });
     list.addEventListener('dragstart', function (e) {
       var card = e.target.closest ? e.target.closest('.lib-item') : null;
@@ -1303,11 +1530,20 @@
         openAdd(id);
       });
     });
+    $('lib-search').addEventListener('input', renderLibrary);
+    $('edit-form').addEventListener('submit', function (e) { e.preventDefault(); saveEdit(); });
+    $('edit-cancel').addEventListener('click', function () { $('edit-sheet').hidden = true; editing = null; });
+    $('edit-remove').addEventListener('click', function () {
+      var id = editing;
+      $('edit-sheet').hidden = true; editing = null;
+      if (id) forget(id);
+    });
     $('add-form').addEventListener('submit', function (e) { e.preventDefault(); confirmAdd(); });
     $('add-cancel').addEventListener('click', function () { $('add-sheet').hidden = true; adding = null; });
 
     bindAccounts();
     $('btn-copy').addEventListener('click', copyPlan);
+    $('btn-export').addEventListener('click', exportPlan);
     $('btn-copy-close').addEventListener('click', function () { $('copy-sheet').hidden = true; });
 
     $('in-seq').addEventListener('input', function () {
