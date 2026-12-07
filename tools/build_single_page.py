@@ -19,7 +19,7 @@ three = re.search(r'<script src="(https://cdnjs\.cloudflare\.com[^"]+)"></script
 # The one-file version cannot reach the accounts service (a Claude artifact
 # may not call other servers), so it is built without the connection
 # settings and works on its own.
-scripts = [s for s in re.findall(r'<script src="(js/[^"]+)"></script>', page) if s != "js/config.js"]
+scripts = [s for s in re.findall(r'<script src="(js/[^"?]+)(?:\?v=\w+)?"></script>', page) if s != "js/config.js"]
 
 out = [
     "<title>CubePlanner</title>",

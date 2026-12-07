@@ -403,5 +403,19 @@ test('top-up: letting one more product change does not leave the last container 
   assert(free.meetsKpi, 'the top-up reaches 84%');
 });
 
+test('the page asks for its scripts by a mark of their contents (run tools/stamp.py before publishing)', () => {
+  // Without it a browser pairs a newly published page with the script it
+  // kept from before, and the page stops where the two disagree.
+  const fs = require('fs'), path = require('path'), crypto = require('crypto');
+  const root = path.join(__dirname, '..');
+  const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const own = [...page.matchAll(/(?:src|href)="((?:js\/[\w.-]+\.js|styles\.css))(?:\?v=(\w+))?"/g)];
+  assert(own.length >= 8, 'found only ' + own.length + ' of the page\'s own files');
+  own.forEach(m => {
+    const now = crypto.createHash('sha1').update(fs.readFileSync(path.join(root, m[1]))).digest('hex').slice(0, 10);
+    assert.strictEqual(m[2], now, m[1] + ' has changed since index.html was stamped');
+  });
+});
+
 console.log(failures ? failures + ' failed' : 'all passed');
 process.exit(failures ? 1 : 0);
