@@ -104,9 +104,9 @@
   }
 
   /** A still picture of a loaded container, as an image address. Only for a viewer made with `still`. */
-  Viewer.prototype.picture = function (container, colours, gap) {
+  Viewer.prototype.picture = function (container, colours, gap, pictures) {
     if (!this.ok || !this.options.still) return null;
-    this.showContainer(container, colours, gap, false);
+    this.showContainer(container, colours, gap, false, pictures);
     if (this._frame) { root.cancelAnimationFrame(this._frame); this._frame = 0; }
     this.view.homeDist *= 0.86; this.view.dist = this.view.homeDist;
     this.view.target.y = this.size.y * 0.5;
@@ -230,10 +230,10 @@
       child.traverse(function (node) {
         if (node.geometry) node.geometry.dispose();
         var materials = node.material ? (Array.isArray(node.material) ? node.material : [node.material]) : [];
-        materials.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
+        materials.forEach(function (m) { var map = m.map || (m.userData && m.userData.photo); if (map) map.dispose(); m.dispose(); });
       });
     }
-    this.cartonMesh = null; this.edges = null; this.items = null; this.labels = null;
+    this.cartonMesh = null; this.parts = null; this.where = null; this.edges = null; this.items = null; this.labels = null;
     this._hoverOff();
   };
 
@@ -253,11 +253,56 @@
     group.add(ground);
   }
 
+  // Which of a carton's own directions (L length, W width, H height)
+  // runs along the container, across it and up, from its sizes as
+  // loaded. Upright and lengthways is tried first, as the packer does.
+  var TURNS = ['LWH', 'WLH', 'LHW', 'HLW', 'WHL', 'HWL'];
+  function turnOf(product, a, b, c) {
+    var size = { L: product.l, W: product.w, H: product.h };
+    for (var i = 0; i < TURNS.length; i++) {
+      var t = TURNS[i];
+      if (Math.abs(size[t[0]] - a) < 0.01 && Math.abs(size[t[1]] - b) < 0.01 && Math.abs(size[t[2]] - c) < 0.01) return t;
+    }
+    return 'LWH';
+  }
+
+  // A box's six faces in three.js order, each with the directions its
+  // picture runs in: [faces out along, picture's width, picture's height],
+  // where 0 is along the container, 1 across it and 2 up.
+  var BOX_FACES = [[0, 1, 2], [0, 1, 2], [2, 0, 1], [2, 0, 1], [1, 0, 2], [1, 0, 2]];
+  // Each photo's own width and height: the end is width by height, the
+  // side length by height, the top length by width.
+  var PHOTO_OF = { L: ['end', 'W', 'H'], W: ['side', 'L', 'H'], H: ['top', 'L', 'W'] };
+  var CARDBOARD = 0xc9a877;
+
+  /** The six materials of a carton turned `turn`, wearing `faces` (pictures of its top, side and end). */
+  function photoSkin(faces, turn, renderer) {
+    var sharp = renderer.capabilities.getMaxAnisotropy ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+    return BOX_FACES.map(function (face, index) {
+      var photo = PHOTO_OF[turn[face[0]]];
+      // The carton's underside (the far side from its top) is plain.
+      var image = photo[0] === 'top' && index % 2 === 1 ? null : faces[photo[0]];
+      var options = { color: image ? 0xffffff : CARDBOARD, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+      if (image) {
+        var texture = new T.Texture(image);
+        // A quarter turn where the photo's width runs up or across the face.
+        if (turn[face[1]] !== photo[1]) { texture.center.set(0.5, 0.5); texture.rotation = Math.PI / 2; }
+        texture.anisotropy = sharp;
+        texture.needsUpdate = true;
+        options.map = texture;
+      }
+      return new T.MeshLambertMaterial(options);
+    });
+  }
+
   /**
    Draws a loaded container. `colours` maps product id → colour;
    `gap` is the safety gap in cm (the load is centred across it).
+   `pictures` (optional) maps product id → { l, w, h, top, side, end }:
+   the carton's sizes and loaded pictures of its faces. Those cartons
+   wear their photos; the rest are drawn in their colour.
   */
-  Viewer.prototype.showContainer = function (container, colours, gap, keepView) {
+  Viewer.prototype.showContainer = function (container, colours, gap, keepView, pictures) {
     if (!this.ok) return;
     var sameShape = keepView && this.mode === 'container' && this.size &&
       Math.abs(this.size.x - container.type.length / 100) < 1e-6 && Math.abs(this.size.y - container.type.height / 100) < 1e-6;
@@ -303,28 +348,49 @@
     var n = list.length;
     this.items = list;
     if (n) {
-      var material = new T.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-      var mesh = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), material, n);
-      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+      // Cartons in plain colour share one instanced box; each product
+      // wearing photos has one more for each way it is turned. `where`
+      // finds a carton (numbered in loading order) in them.
+      var parts = {}, partList = [], where = [];
+      for (var j = 0; j < n; j++) {
+        var faces = pictures && pictures[list[j].id];
+        var turn = faces ? turnOf(faces, list[j].a, list[j].b, list[j].c) : '';
+        var key = faces ? list[j].id + '|' + turn : 'plain';
+        if (!parts[key]) { parts[key] = { id: list[j].id, faces: faces, turn: turn, index: [] }; partList.push(parts[key]); }
+        where.push({ part: parts[key], slot: parts[key].index.length });
+        parts[key].index.push(j);
+      }
+      var renderer = this.renderer;
+      partList.forEach(function (part) {
+        var material = part.faces ? photoSkin(part.faces, part.turn, renderer)
+          : new T.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+        part.mesh = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), material, part.index.length);
+        part.mesh.castShadow = true; part.mesh.receiveShadow = true; part.mesh.frustumCulled = false;
+      });
       var dummy = new T.Object3D(), lines = new Float32Array(n * 72);
       var offsetY = (gap || 0) / 2;
-      this.baseColours = [];
+      this.baseColours = []; this.plainColours = [];
       for (var i = 0; i < n; i++) {
-        var c = list[i];
+        var c = list[i], mesh = where[i].part.mesh, photo = !!where[i].part.faces;
         var x0 = -L / 2 + c.x / 100, x1 = x0 + c.a / 100;
         var y0 = c.z / 100, y1 = y0 + c.c / 100;
         var z0 = -W / 2 + (offsetY + c.y) / 100, z1 = z0 + c.b / 100;
         dummy.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
         dummy.scale.set(x1 - x0, y1 - y0, z1 - z0);
         dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-        var colour = new T.Color(colours[c.id] || '#c29e73');
+        mesh.setMatrixAt(where[i].slot, dummy.matrix);
+        // A photo is shown a little under full strength (the lit top
+        // would bleach out), a coloured carton in its product's colour.
+        var colour = new T.Color(photo ? '#cccccc' : colours[c.id] || '#c29e73');
         // Blocks differ a touch in shade so they read apart; cartons
         // added by a top-up are drawn paler.
-        colour.multiplyScalar(0.93 + 0.07 * ((c.block * 7) % 5) / 4);
-        if (c.tier === 'opt2') colour.lerp(new T.Color(0xffffff), 0.45);
+        var shade = 0.93 + 0.07 * ((c.block * 7) % 5) / 4;
+        colour.multiplyScalar(shade);
+        if (c.tier === 'opt2') colour.lerp(new T.Color(0xffffff), photo ? 1 : 0.45);
         this.baseColours.push(colour);
-        mesh.setColorAt(i, colour);
+        // What a carton wearing photos fades from when another product is picked out.
+        this.plainColours.push(photo ? new T.Color(colours[c.id] || '#c29e73').multiplyScalar(shade) : colour);
+        mesh.setColorAt(where[i].slot, colour);
         var corners = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
         var pairs = [0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7];
         for (var k = 0; k < 24; k++) {
@@ -332,9 +398,12 @@
           lines[i * 72 + k * 3] = corner[0]; lines[i * 72 + k * 3 + 1] = corner[1]; lines[i * 72 + k * 3 + 2] = corner[2];
         }
       }
-      mesh.instanceColor.needsUpdate = true;
-      group.add(mesh);
-      this.cartonMesh = mesh;
+      partList.forEach(function (part) {
+        part.mesh.instanceColor.needsUpdate = true;
+        group.add(part.mesh);
+      });
+      this.parts = partList; this.where = where;
+      this.cartonMesh = partList[0].mesh;
       var edgeGeometry = new T.BufferGeometry();
       edgeGeometry.setAttribute('position', new T.BufferAttribute(lines, 3));
       this.edges = new T.LineSegments(edgeGeometry, new T.LineBasicMaterial({ color: 0x1a120a, transparent: true, opacity: 0.34 }));
@@ -352,8 +421,12 @@
   /** Shows only the first `n` cartons in loading order. */
   Viewer.prototype.setShown = function (n) {
     if (!this.ok || !this.cartonMesh) return;
-    this.shown = Math.max(0, Math.min(this.count, Math.round(n)));
-    this.cartonMesh.count = this.shown;
+    var shown = this.shown = Math.max(0, Math.min(this.count, Math.round(n)));
+    this.parts.forEach(function (part) {
+      var count = 0;
+      while (count < part.index.length && part.index[count] < shown) count++;
+      part.mesh.count = count;
+    });
     this.edges.geometry.setDrawRange(0, this.shown * 24);
     this.invalidate();
   };
@@ -363,12 +436,25 @@
     if (!this.ok || !this.cartonMesh) return;
     this.highlight = id;
     var grey = new T.Color(0x8a939c), colour = new T.Color();
+    // A product that is not the one picked out fades to grey: one
+    // wearing photos takes them off meanwhile.
+    this.parts.forEach(function (part) {
+      if (!part.faces) return;
+      var faded = !!id && part.id !== id;
+      part.mesh.material.forEach(function (material) {
+        if (material.userData.photo === undefined) material.userData.photo = material.map || null;
+        if (!material.userData.photo || (material.map === null) === faded) return;
+        material.map = faded ? null : material.userData.photo;
+        material.needsUpdate = true;
+      });
+    });
     for (var i = 0; i < this.count; i++) {
-      colour.copy(this.baseColours[i]);
-      if (id && this.items[i].id !== id) colour.lerp(grey, 0.82);
-      this.cartonMesh.setColorAt(i, colour);
+      var at = this.where[i];
+      if (id && this.items[i].id !== id) colour.copy(this.plainColours[i]).lerp(grey, 0.82);
+      else colour.copy(this.baseColours[i]);
+      at.part.mesh.setColorAt(at.slot, colour);
     }
-    this.cartonMesh.instanceColor.needsUpdate = true;
+    this.parts.forEach(function (part) { part.mesh.instanceColor.needsUpdate = true; });
     this.invalidate();
   };
 
@@ -487,10 +573,12 @@
     var rect = this.renderer.domElement.getBoundingClientRect();
     var point = new T.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(point, this.camera);
-    var hits = this.raycaster.intersectObject(this.cartonMesh);
+    var parts = this.parts;
+    var hits = this.raycaster.intersectObjects(parts.map(function (part) { return part.mesh; }));
     for (var i = 0; i < hits.length; i++) {
-      if (hits[i].instanceId !== undefined && hits[i].instanceId < this.shown) {
-        return { item: this.items[hits[i].instanceId], x: e.clientX - rect.left, y: e.clientY - rect.top };
+      var part = parts.filter(function (p) { return p.mesh === hits[i].object; })[0];
+      if (part && hits[i].instanceId !== undefined && hits[i].instanceId < part.mesh.count) {
+        return { item: this.items[part.index[hits[i].instanceId]], x: e.clientX - rect.left, y: e.clientY - rect.top };
       }
     }
     return null;

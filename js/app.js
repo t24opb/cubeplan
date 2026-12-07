@@ -514,7 +514,7 @@
   function thumbKey(c) {
     return c.type.id + '|' + state.settings.gap + '|' + c.blocks.map(function (b) {
       var p = product(b.id);
-      return [p ? p.colour : '', b.x, b.y, b.z, b.a, b.b, b.c, b.nx, b.ny, b.nz, b.tier].join(',');
+      return [p ? (photosOn && pictures[p.lib] ? 'photos' : p.colour) : '', b.x, b.y, b.z, b.a, b.b, b.c, b.nx, b.ny, b.nz, b.tier].join(',');
     }).join(';');
   }
   function drawThumbsSoon() {
@@ -532,7 +532,7 @@
         if (thumbs[key]) continue;
         // Keep only what is on screen: old loads are not coming back.
         if (Object.keys(thumbs).length > 60) thumbs = {};
-        thumbs[key] = thumbViewer.picture(shown.containers[i], colours, state.settings.gap);
+        thumbs[key] = thumbViewer.picture(shown.containers[i], colours, state.settings.gap, cartonPictures());
         var slot = document.querySelector('.cont-pic[data-thumb="' + i + '"]');
         if (thumbs[key]) shownThumbs[i] = thumbs[key];
         if (slot && thumbs[key]) slot.innerHTML = '<img alt="" src="' + thumbs[key] + '">';
@@ -559,7 +559,7 @@
     var colours = {};
     state.products.forEach(function (p) { colours[p.id] = p.colour; });
     if (viewer && viewer.ok) {
-      viewer.showContainer(container, colours, state.settings.gap, keepView);
+      viewer.showContainer(container, colours, state.settings.gap, keepView, cartonPictures());
       if (litId) viewer.setHighlight(litId);
     }
     var slider = $('in-seq');
@@ -622,15 +622,61 @@
   // The photos the iPhone app took of each product's carton, by product
   // id: { top, side, end }. Fetched after the list, a few at a time.
   var photos = {};
+  // The same photos as loaded pictures, for the container view, which
+  // needs them ready before it draws: { top, side, end } by product id.
+  var pictures = {};
+  // Cartons in the containers wear their photos, or (switched off with
+  // the Photos button) their colours.
+  var photosOn = true;
+  try { photosOn = localStorage.getItem('cubeplanner.photos') !== 'off'; } catch (ignore) { /* storage is off */ }
   function loadPhotos(items) {
     var wanted = items.map(function (item) { return item.id; }).filter(function (id) { return !photos[id]; });
     if (!wanted.length) return;
     Cloud.photos(wanted, function (batch) {
-      Object.keys(batch).forEach(function (id) { photos[id] = batch[id]; });
+      Object.keys(batch).forEach(function (id) {
+        photos[id] = batch[id];
+        var waiting = 0, loaded = {};
+        ['top', 'side', 'end'].forEach(function (face) {
+          if (!batch[id][face]) return;
+          waiting++;
+          var image = new Image();
+          image.onload = function () { loaded[face] = image; done(); };
+          image.onerror = done;
+          image.src = batch[id][face];
+        });
+        function done() {
+          if (--waiting > 0 || !Object.keys(loaded).length) return;
+          pictures[id] = loaded;
+          picturesArrived();
+        }
+      });
       renderLibrary();
       var open = openId && product(openId);
       if (open && batch[open.lib] && cartonViewer && cartonViewer.ok) cartonViewer.showCarton(open, photos[open.lib]);
     }).catch(function () { /* the plain drawings stay */ });
+  }
+  // Several products' pictures arrive together: the containers are drawn again once.
+  var arrivedTimer;
+  function picturesArrived() {
+    clearTimeout(arrivedTimer);
+    arrivedTimer = setTimeout(function () {
+      if (!state.products.some(function (p) { return pictures[p.lib]; })) return;
+      renderStage(true);
+      renderContainers();
+    }, 60);
+  }
+  /** For the container view: each product in the order that has photos, with its sizes. */
+  function cartonPictures() {
+    var out = {}, any = false;
+    state.products.forEach(function (p) {
+      var faces = pictures[p.lib];
+      if (!faces) return;
+      any = true;
+      out[p.id] = { l: p.l, w: p.w, h: p.h, top: faces.top, side: faces.side, end: faces.end };
+    });
+    var button = $('btn-photos');
+    if (button) { button.hidden = !any; button.setAttribute('aria-pressed', String(photosOn)); }
+    return any && photosOn ? out : null;
   }
 
   /** The business's products become the library; the order follows them. */
@@ -1271,6 +1317,12 @@
       $('out-seq').textContent = int(+this.value) + ' of ' + int(container.cartons);
     });
     $('btn-auto').addEventListener('click', function () { if (viewer && viewer.ok) viewer.setAuto(!viewer.auto); });
+    $('btn-photos').addEventListener('click', function () {
+      photosOn = !photosOn;
+      try { localStorage.setItem('cubeplanner.photos', photosOn ? 'on' : 'off'); } catch (ignore) { /* storage is off */ }
+      renderStage(true);
+      renderContainers();
+    });
     $('btn-reset').addEventListener('click', function () { if (viewer && viewer.ok) viewer.resetView(); });
     $('btn-zoom-in').addEventListener('click', function () { if (viewer) viewer.zoomBy(0.8); });
     $('btn-zoom-out').addEventListener('click', function () { if (viewer) viewer.zoomBy(1.25); });
