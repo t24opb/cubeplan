@@ -247,6 +247,33 @@
     return rows.map(fromRow);
   };
 
+  /**
+   The carton photos the iPhone app sent for these products, a few
+   products at a time: `each` is called with { id: { top, side, end } }
+   (addresses of pictures; a face with no photo is left out). Nothing
+   arrives before supabase/photos.sql is installed.
+  */
+  Cloud.photos = async function (ids, each) {
+    function address(base64) {
+      if (!base64) return null;
+      try {
+        var text = root.atob(base64), bytes = new Uint8Array(text.length);
+        for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+        return root.URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+      } catch (error) { return null; }
+    }
+    for (var start = 0; start < ids.length; start += 12) {
+      var answer = await client.from('product_photos').select('product_id, top_jpeg, side_jpeg, end_jpeg').in('product_id', ids.slice(start, start + 12));
+      if (answer.error) return;
+      var batch = {};
+      answer.data.forEach(function (row) {
+        var faces = { top: address(row.top_jpeg), side: address(row.side_jpeg), end: address(row.end_jpeg) };
+        if (faces.top || faces.side || faces.end) batch[row.product_id] = faces;
+      });
+      if (Object.keys(batch).length) each(batch);
+    }
+  };
+
   /** Adds products; returns them as saved (with their ids). */
   Cloud.addProducts = async function (items, source) {
     if (!items.length) return [];

@@ -147,7 +147,13 @@
 
   // ---------- product library ----------
   /** A small drawing of the carton, to its own proportions. */
-  function cartonDrawing(l, w, h, colour) {
+  /**
+   A carton drawn from a corner. With `faces` (the photos the iPhone app
+   took of its top, side and end) each photo is laid on its face, as the
+   app draws it; a face with no photo is plain cardboard, and a dot
+   keeps the product's colour in view. Without, a plain coloured box.
+  */
+  function cartonDrawing(l, w, h, colour, faces) {
     var c = Math.cos(Math.PI / 6);
     function at(x, y, z) { return [(x - y) * c, (x + y) * 0.5 - z]; }
     var p = { x: at(l, 0, 0), y: at(0, w, 0), xy: at(l, w, 0), z: at(0, 0, h), xz: at(l, 0, h), yz: at(0, w, h), xyz: at(l, w, h) };
@@ -158,6 +164,24 @@
     var ox = (54 - (maxX - minX) * k) / 2, oy = (44 - (maxY - minY) * k) / 2;
     function points(keys) {
       return keys.map(function (key) { return ((p[key][0] - minX) * k + ox).toFixed(1) + ',' + ((p[key][1] - minY) * k + oy).toFixed(1); }).join(' ');
+    }
+    if (faces) {
+      function spot(key) { return [(p[key][0] - minX) * k + ox, (p[key][1] - minY) * k + oy]; }
+      // A photo fills the face whose corner `o` is its top left, with
+      // `u` its top right and `v` its bottom left.
+      function face(url, o, u, v, keys, shade) {
+        var a = spot(o), b = spot(u), d = spot(v);
+        var matrix = [b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1], a[0], a[1]].map(function (n) { return n.toFixed(3); }).join(' ');
+        return (url ? '<image href="' + esc(url) + '" width="1" height="1" preserveAspectRatio="none" transform="matrix(' + matrix + ')"/>'
+                    : '<polygon fill="#c9a877" points="' + points(keys) + '"/>') +
+          (shade ? '<polygon fill="#000" fill-opacity="' + shade + '" points="' + points(keys) + '"/>' : '') +
+          '<polygon class="edge" fill="none" points="' + points(keys) + '"/>';
+      }
+      return '<svg viewBox="0 0 54 44" aria-hidden="true">' +
+        face(faces.end, 'xyz', 'xz', 'xy', ['x', 'xy', 'xyz', 'xz'], 0.08) +
+        face(faces.side, 'yz', 'xyz', 'y', ['y', 'xy', 'xyz', 'yz'], 0.2) +
+        face(faces.top, 'z', 'xz', 'yz', ['z', 'xz', 'xyz', 'yz'], 0) +
+        '<circle cx="5" cy="39" r="3.2" fill="' + esc(colour || '#c29e73') + '" stroke="#fff" stroke-width="1"/></svg>';
     }
     var fill = esc(colour || '#c29e73');
     return '<svg viewBox="0 0 54 44" aria-hidden="true">' +
@@ -175,7 +199,7 @@
     $('lib-list').innerHTML = state.library.map(function (item) {
       var line = lineFor(item.id);
       return '<div class="lib-item" draggable="true" data-lib="' + item.id + '" title="Drag onto the container">' +
-        '<span class="lib-box">' + cartonDrawing(item.l, item.w, item.h, item.colour) + '</span>' +
+        '<span class="lib-box">' + cartonDrawing(item.l, item.w, item.h, item.colour, photos[item.id]) + '</span>' +
         '<span><span class="lib-name">' + esc(item.name) + '</span><span class="lib-size">' + esc(num(item.l) + ' × ' + num(item.w) + ' × ' + num(item.h) + ' cm') + '</span>' +
         (line && line.qty > 0 ? '<span class="lib-in">' + int(line.qty) + ' in the load</span>' : '') + '</span>' +
         '<span class="lib-actions"><button type="button" class="lib-btn" data-act="add" aria-label="Add ' + esc(item.name) + ' to the load" title="Add to the load">+</button>' +
@@ -277,7 +301,7 @@
     var slot = $('carton-slot');
     if (slot && openId) {
       slot.parentNode.replaceChild(cartonHost, slot);
-      if (cartonViewer && cartonViewer.ok) cartonViewer.showCarton(product(openId));
+      if (cartonViewer && cartonViewer.ok) cartonViewer.showCarton(product(openId), photos[product(openId).lib]);
     }
     updateOutputs();
   }
@@ -595,6 +619,20 @@
     renderRules(); renderTypes(); renderOrder(); recalc();
   }
 
+  // The photos the iPhone app took of each product's carton, by product
+  // id: { top, side, end }. Fetched after the list, a few at a time.
+  var photos = {};
+  function loadPhotos(items) {
+    var wanted = items.map(function (item) { return item.id; }).filter(function (id) { return !photos[id]; });
+    if (!wanted.length) return;
+    Cloud.photos(wanted, function (batch) {
+      Object.keys(batch).forEach(function (id) { photos[id] = batch[id]; });
+      renderLibrary();
+      var open = openId && product(openId);
+      if (open && batch[open.lib] && cartonViewer && cartonViewer.ok) cartonViewer.showCarton(open, photos[open.lib]);
+    }).catch(function () { /* the plain drawings stay */ });
+  }
+
   /** The business's products become the library; the order follows them. */
   function applyLibrary(items) {
     items.forEach(function (item, index) { if (!item.colour) item.colour = D.COLOURS[index % D.COLOURS.length]; });
@@ -606,6 +644,7 @@
       items.forEach(function (item) { item.topLoad = limits[item.id] === undefined ? null : limits[item.id]; });
     }
     state.library = items;
+    loadPhotos(items);
     // A product a colleague has changed is changed here too; one they
     // have removed leaves the order.
     state.products = state.products.filter(function (line) { return !!libraryItem(line.lib); });
@@ -1019,7 +1058,7 @@
         item[f] = p[f];
         shareSoon(item);
       }
-      if ((f === 'l' || f === 'w' || f === 'h') && e.type === 'change' && cartonViewer && cartonViewer.ok && p.id === openId) cartonViewer.showCarton(p);
+      if ((f === 'l' || f === 'w' || f === 'h') && e.type === 'change' && cartonViewer && cartonViewer.ok && p.id === openId) cartonViewer.showCarton(p, photos[p.lib]);
       recalcSoon();
     }
     // − and + beside a quantity: one step per press, repeating while held.

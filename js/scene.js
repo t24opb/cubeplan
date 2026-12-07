@@ -372,8 +372,12 @@
     this.invalidate();
   };
 
-  /** Draws one carton, turning, with its three sizes marked. */
-  Viewer.prototype.showCarton = function (product) {
+  /**
+   Draws one carton, turning, with its three sizes marked. `faces` are
+   the photos of its top, side and end ({ top, side, end }, addresses of
+   pictures): with them the carton wears its photos, as in the app.
+  */
+  Viewer.prototype.showCarton = function (product, faces) {
     if (!this.ok) return;
     this._clear();
     this.mode = 'carton';
@@ -381,20 +385,34 @@
     var group = new T.Group();
     this.content.add(group);
     var colour = new T.Color(product.colour || '#c29e73');
+    var self = this, skin = null;
+    if (faces && (faces.top || faces.side || faces.end)) {
+      var loader = new T.TextureLoader();
+      var wear = function (url) {
+        // A photo is shown a little under full strength, so the lit
+        // top keeps its colours instead of bleaching out.
+        var options = { color: url ? 0xcccccc : 0xc9a877, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+        if (url) options.map = loader.load(url, function () { self.invalidate(); });
+        return new T.MeshLambertMaterial(options);
+      };
+      // Box faces in three.js order: the two ends, top, bottom, the two sides.
+      skin = [wear(faces.end), wear(faces.end), wear(faces.top), wear(null), wear(faces.side), wear(faces.side)];
+    }
     var body = new T.Mesh(new T.BoxGeometry(l, h, w),
-      new T.MeshLambertMaterial({ color: colour, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      skin || new T.MeshLambertMaterial({ color: colour, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     body.position.y = h / 2; body.castShadow = true;
     group.add(body);
     var outline = new T.LineSegments(new T.EdgesGeometry(body.geometry), new T.LineBasicMaterial({ color: 0x1a120a, transparent: true, opacity: 0.45 }));
     outline.position.copy(body.position);
     group.add(outline);
-    // Packing tape along the top and down both ends.
+    // Packing tape along the top and down both ends (a carton wearing
+    // its photos has its own).
     var tape = colour.clone().lerp(new T.Color(0xffffff), 0.42);
     var tapeWidth = Math.min(w * 0.3, Math.max(l, w, h) * 0.06), lift = Math.max(l, w, h) * 0.002;
     var top = new T.Mesh(new T.BoxGeometry(l + lift * 2, lift, tapeWidth), new T.MeshLambertMaterial({ color: tape }));
     top.position.set(0, h + lift / 2, 0);
-    group.add(top);
-    [-1, 1].forEach(function (side) {
+    if (!skin) group.add(top);
+    (skin ? [] : [-1, 1]).forEach(function (side) {
       var flap = new T.Mesh(new T.BoxGeometry(lift, Math.min(h * 0.35, tapeWidth * 1.6), tapeWidth), new T.MeshLambertMaterial({ color: tape }));
       flap.position.set(side * (l / 2 + lift / 2), h - flap.geometry.parameters.height / 2, 0);
       group.add(flap);
