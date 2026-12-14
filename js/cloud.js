@@ -37,6 +37,19 @@
   // has just signed in takes over; arriving by an emailed link counts.
   var claim = false, lookedAgain = false;
   try { claim = /access_token=|[?&#]code=|token_hash=/.test(String(root.location.hash) + String(root.location.search)); } catch (ignore) { /* no address */ }
+  // The tabs of one browser share the sign-in, and every tab hears of a
+  // new one. A tab that only heard must take over too, not ask whether
+  // the session is still the login's own: asked before the signing-in
+  // tab has claimed it, the server says "no, an older one is", and the
+  // tab that asked signs the whole browser out (found 14 Dec 2026, with
+  // two tabs open). So a sign-in leaves a note of the time where every
+  // tab can read it, and for half a minute after it each tab claims.
+  var CLAIMED = 'cubeplanner.signedInAt';
+  function noteSignIn() { try { root.localStorage.setItem(CLAIMED, String(Date.now())); } catch (ignore) { /* storage is off */ } }
+  function justSignedIn() {
+    try { return Date.now() - (+root.localStorage.getItem(CLAIMED) || 0) < 30000; } catch (ignore) { return false; }
+  }
+  if (claim) noteSignIn();
 
   /** Forgets the sign-in in this browser only. */
   async function leave() {
@@ -88,7 +101,7 @@
     if (Cloud.user) {
       // Before the rules are installed these calls fail, and nothing is enforced.
       try {
-        if (claim) { claim = false; unwrap(await client.rpc('claim_web_session')); }
+        if (claim || justSignedIn()) { claim = false; unwrap(await client.rpc('claim_web_session')); }
         else if (unwrap(await client.rpc('web_session_state')) === 'elsewhere') { await leave(); Cloud.ready = true; return; }
       } catch (ignore) { claim = false; }
       // Join any business that has invited this email address.
@@ -171,8 +184,10 @@
   /** Signs in with a password the user has set. */
   Cloud.signIn = async function (email, password) {
     claim = true;
+    noteSignIn();
     try {
       unwrap(await client.auth.signInWithPassword({ email: email, password: password }));
+      noteSignIn();
     } catch (error) {
       claim = false;
       throw error;
