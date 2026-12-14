@@ -753,7 +753,8 @@
     var el = $('account');
     if (!Cloud.available) { el.hidden = true; return; }
     if (!Cloud.user) {
-      el.innerHTML = '<button type="button" class="btn quiet" data-account="signin">Sign in</button>';
+      el.innerHTML = '<button type="button" class="btn quiet" data-account="create">Create account</button>' +
+        '<button type="button" class="btn quiet" data-account="signin">Sign in</button>';
     } else if (Cloud.business) {
       el.innerHTML = '<button type="button" class="btn quiet" data-account="team" title="' + esc(Cloud.user.email) + '"><span class="who">' + esc(Cloud.business.name) + '</span></button>' +
         (needsToPay() ? '<button type="button" class="btn solid" data-account="pay">Subscribe</button>' : '') +
@@ -862,7 +863,7 @@
   var showing = null;
   function onCloudChange() {
     renderAccount();
-    if (Cloud.user) $('signin-sheet').hidden = true;
+    if (Cloud.user) { $('signin-sheet').hidden = true; $('create-sheet').hidden = true; }
     // Another browser signed in with this login, which signed this one out.
     if (Cloud.elsewhere) {
       Cloud.elsewhere = false;
@@ -974,6 +975,29 @@
     }).catch(function (error) { note('team-note', error.message, true); });
   }
 
+  function openSignIn() {
+    $('create-sheet').hidden = true;
+    if (!$('signin-email').value) $('signin-email').value = $('create-email').value;
+    note('signin-note', '');
+    $('signin-send').disabled = false;
+    $('signin-go').disabled = false;
+    $('signin-sheet').hidden = false;
+    $('signin-email').focus();
+  }
+
+  /** A new person: an emailed link proves the address, then they set up a business. */
+  function openCreate() {
+    var config = window.CUBEPLANNER_CONFIG || {};
+    $('signin-sheet').hidden = true;
+    if (!$('create-email').value) $('create-email').value = $('signin-email').value;
+    $('create-hint').textContent = 'We email you a link; open it to set up your business' +
+      (config.webPayments && config.planText ? ' and subscribe: ' + config.planText + '.' : '.');
+    note('create-note', '');
+    $('create-go').disabled = false;
+    $('create-sheet').hidden = false;
+    $('create-email').focus();
+  }
+
   function bindAccounts() {
     if (!Cloud.available) return;
     $('account').addEventListener('click', function (e) {
@@ -981,11 +1005,9 @@
       if (!button) return;
       var what = button.getAttribute('data-account');
       if (what === 'signin') {
-        note('signin-note', '');
-        $('signin-send').disabled = false;
-        $('signin-go').disabled = false;
-        $('signin-sheet').hidden = false;
-        $('signin-email').focus();
+        openSignIn();
+      } else if (what === 'create') {
+        openCreate();
       } else if (what === 'signout') {
         Cloud.signOut().catch(cloudFailed);
       } else if (what === 'pay') {
@@ -1035,6 +1057,22 @@
       }).catch(function (error) { note('team-note', 'The password could not be saved: ' + error.message, true); });
     });
     $('signin-cancel').addEventListener('click', function () { $('signin-sheet').hidden = true; });
+    $('signin-create').addEventListener('click', openCreate);
+    $('create-signin').addEventListener('click', openSignIn);
+    $('create-cancel').addEventListener('click', function () { $('create-sheet').hidden = true; });
+    $('create-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = $('create-email').value.trim();
+      if (!email) return;
+      $('create-go').disabled = true;
+      note('create-note', 'Sending…');
+      Cloud.sendLink(email).then(function () {
+        note('create-note', 'A link is on its way to ' + email + '. Open it on this device and you will come back here signed in. It can take a minute to arrive.');
+      }).catch(function (error) {
+        $('create-go').disabled = false;
+        note('create-note', 'The link could not be sent: ' + error.message, true);
+      });
+    });
     $('business-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var name = $('business-name').value.trim();

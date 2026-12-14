@@ -202,7 +202,23 @@
       <button type="button" class="btn quiet" id="signin-cancel">Close</button>
       <button type="submit" class="btn solid" id="signin-go">Sign in</button>
     </div>
-    <p class="hint">First time here, or forgotten your password? <button type="button" class="link" id="signin-send">Email me a sign-in link</button> and set a password once you are in, from your business menu.</p>
+    <p class="hint">Forgotten your password, or never set one? <button type="button" class="link" id="signin-send">Email me a sign-in link</button>. No account yet? <button type="button" class="link" id="signin-create">Create an account</button>.</p>
+  </form>
+</div>
+<div class="sheet" id="create-sheet" hidden>
+  <form class="sheet-card" id="create-form">
+    <h2>Create an account</h2>
+    <p class="hint" id="create-hint"></p>
+    <div class="field wide-field">
+      <label for="create-email">Email</label>
+      <input type="email" id="create-email" autocomplete="username" required>
+    </div>
+    <p class="sheet-note" id="create-note" hidden></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn quiet" id="create-cancel">Close</button>
+      <button type="submit" class="btn solid" id="create-go">Email me the link</button>
+    </div>
+    <p class="hint">Already have an account? <button type="button" class="link" id="create-signin">Sign in</button>.</p>
   </form>
 </div>
 <div class="sheet" id="business-sheet" hidden>
@@ -348,6 +364,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="js/config.js?v=b16502db4e"></script>
 <script src="js/cloud.js?v=1c4f14920e"></script>
-<script src="js/app.js?v=01ebcedc50"></script>
+<script src="js/app.js?v=1e39d76e5c"></script>
 </body>
 </html>
