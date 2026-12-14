@@ -912,7 +912,7 @@
       : 'You are signed in as ' + Cloud.user.email + ', and the example is free to explore. ') +
       'Planning loads with your own products comes with the CubePlanner iPhone app\'s subscription. ' +
       'In the app, open Settings, sign in to Business account with ' + Cloud.user.email + ', and this page opens up for you.' +
-      (web ? ' No iPhone? Subscribe here instead' + (price ? ': ' + price + '.' : '.') + ' The same login then opens the app if you get an iPhone later.' : '');
+      (web ? ' No iPhone? Subscribe here instead' + (price ? ': ' + price + '.' : '.') : '');
     $('pay-go').hidden = !web;
     $('pay-go-year').hidden = !web;
     $('pay-go').disabled = false;

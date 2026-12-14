@@ -38,7 +38,23 @@ carton can carry on top). Run it once in **SQL Editor**. The site notices by
 itself: before it is run, a product's limit is kept only in the browser it
 was typed into; afterwards everyone in the business shares it.
 
-## Paying on the website (Stripe) — written, NOT switched on yet
+## Paying on the website (Stripe) — functions deployed 14 Dec 2026, NOT switched on yet
+
+State on 14 Dec 2026: steps 1 to 5 are done in Stripe's TEST mode (account
+"SCIP Solutions"; product CubePlanner, A$24.99 a month and A$200 a year;
+webhook destination "cubeplanner-supabase"; `stripe-webhook` has "Verify
+JWT" off). A test-card subscription unlocked a new business and cancelling
+it locked it again.
+
+Later on 14 Dec 2026 the LIVE side was set up the same way (same prices, no
+free trial) and the four Stripe secrets in Supabase now hold LIVE values.
+From a local copy of the site the Subscribe button opens Stripe's live
+checkout at A$24.99 a month. Not yet proven: a real payment arriving through
+the live webhook (the live signing secret is untested). Not yet published:
+`webPayments: true` in `js/config.js`. Stripe's test mode no longer works
+with this project (one set of secrets), and a login that paid in test mode
+keeps a test customer id that live Stripe refuses: clear
+`stripe_customer_id` on its `user_plans` row.
 
 For people without an iPhone. One subscription per person, monthly or
 yearly, recorded on that person's login (`user_plans` in `access.sql`),
@@ -83,7 +99,12 @@ The sign-in option stays hidden until `app_login.sql` is run (after
 `access.sql`, once Stripe is live). Apple will want a login it can use to
 review this: give App Review one with a 'comped' plan (below).
 
-## Website access with the app's subscription — written, NOT switched on yet
+## Website access with the app's subscription — ON since 14 Dec 2026
+
+`access.sql` was run on 14 Dec 2026 (app 1.5 had been in the App Store
+since 8 Dec). The one business that existed then is 'comped': everyone in
+it has the website free. Every business made after that needs each
+person's own subscription. `APPLE_ALLOW_SANDBOX` is still set.
 
 A person who subscribes in the iPhone app and signs in there (Settings →
 Business account) gets the website with the same email and password. Each

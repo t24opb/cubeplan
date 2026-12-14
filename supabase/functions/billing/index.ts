@@ -33,7 +33,11 @@ async function stripe(path: string, fields: Record<string, string>) {
     body: new URLSearchParams(fields),
   });
   const json = await answer.json();
-  if (!answer.ok) throw new Error(json?.error?.message ?? "Stripe refused the request.");
+  if (!answer.ok) {
+    // Stripe's own wording can name keys and ids: it goes to the log, not to the customer.
+    console.error("Stripe refused " + path + ": " + (json?.error?.message ?? answer.status));
+    throw new Error("Payments are not available just now. Please try again in a few minutes.");
+  }
   return json;
 }
 
