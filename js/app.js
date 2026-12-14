@@ -206,8 +206,50 @@
       return words.every(function (word) { return text.indexOf(word) >= 0; });
     });
   }
+  /**
+   The order the Products box lists its products in (owner, 14 Dec 2026:
+   by SKU, by description, by date added, or by any other attribute).
+   Only the list is put in order: the library itself is left as it is.
+   A product with no date (one kept in this browser, not in a business)
+   counts as added in the order it was put in the library.
+  */
+  var sortBy = 'name';
+  try { sortBy = localStorage.getItem('cubeplanner.sort') || 'name'; } catch (ignore) { /* storage is off */ }
+  function inOrder(list, by) {
+    var place = {};
+    state.library.forEach(function (item, i) { place[item.id] = i; });
+    function text(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }); }
+    function byName(a, b) { return text(a.name, b.name) || place[a.id] - place[b.id]; }
+    function when(item) { var t = item.added ? Date.parse(item.added) : NaN; return isNaN(t) ? null : t; }
+    function newest(a, b) {
+      var x = when(a), y = when(b);
+      if (x !== null && y !== null && x !== y) return y - x;
+      if ((x === null) !== (y === null)) return x === null ? -1 : 1;   // not yet saved anywhere: the newest
+      return place[b.id] - place[a.id];
+    }
+    function biggest(size) { return function (a, b) { return size(b) - size(a) || byName(a, b); }; }
+    var orders = {
+      name: byName,
+      // Products with no SKU come after those with one.
+      sku: function (a, b) { return (a.sku ? 0 : 1) - (b.sku ? 0 : 1) || text(a.sku || '', b.sku || '') || byName(a, b); },
+      added: newest,
+      oldest: function (a, b) { return newest(b, a); },
+      l: biggest(function (p) { return p.l; }),
+      w: biggest(function (p) { return p.w; }),
+      h: biggest(function (p) { return p.h; }),
+      volume: biggest(function (p) { return p.l * p.w * p.h; }),
+      weight: biggest(function (p) { return p.weight || 0; }),
+    };
+    return list.slice().sort(orders[by] || byName);
+  }
+  function addedOn(item) {
+    var t = item.added ? new Date(item.added) : null;
+    return t && !isNaN(t) ? 'Added ' + t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  }
   function renderLibrary() {
-    var all = state.library.length, found = searched();
+    var all = state.library.length, found = inOrder(searched(), sortBy);
+    var dated = sortBy === 'added' || sortBy === 'oldest';
+    if ($('lib-sort').value !== sortBy) $('lib-sort').value = sortBy;
     var count = all ? (found.length < all ? found.length + ' of ' : '') + all + (all === 1 ? ' product' : ' products') : '';
     $('lib-count').textContent = inBusiness() ? Cloud.business.name + (count ? ' · ' + count : '') : count;
     $('lib-search-box').hidden = !all;
@@ -216,6 +258,7 @@
       return '<div class="lib-item" draggable="true" data-lib="' + item.id + '" title="Drag onto the container">' +
         '<span class="lib-box">' + cartonDrawing(item.l, item.w, item.h, item.colour, photos[item.id]) + '</span>' +
         '<span><span class="lib-name">' + esc(item.name) + (item.sku ? ' <span class="lib-sku">' + esc(item.sku) + '</span>' : '') + '</span><span class="lib-size">' + esc(num(item.l) + ' × ' + num(item.w) + ' × ' + num(item.h) + ' cm') + '</span>' +
+        (dated && addedOn(item) ? '<span class="lib-size">' + esc(addedOn(item)) + '</span>' : '') +
         (item.notes ? '<span class="lib-note" title="' + esc(item.notes) + '">' + esc(item.notes) + '</span>' : '') +
         (line && line.qty > 0 ? '<span class="lib-in">' + int(line.qty) + ' in the load</span>' : '') + '</span>' +
         '<span class="lib-actions"><button type="button" class="lib-btn add" data-act="add" aria-label="Add ' + esc(item.name) + ' to the load" title="Add to the load">+</button>' +
@@ -1531,6 +1574,11 @@
       });
     });
     $('lib-search').addEventListener('input', renderLibrary);
+    $('lib-sort').addEventListener('change', function () {
+      sortBy = $('lib-sort').value;
+      try { localStorage.setItem('cubeplanner.sort', sortBy); } catch (ignore) { /* storage is off */ }
+      renderLibrary();
+    });
     $('edit-form').addEventListener('submit', function (e) { e.preventDefault(); saveEdit(); });
     $('edit-cancel').addEventListener('click', function () { $('edit-sheet').hidden = true; editing = null; });
     $('edit-remove').addEventListener('click', function () {

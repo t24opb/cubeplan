@@ -58,6 +58,8 @@
       weight: +row.weight_kg || 0, tippable: !!row.tippable, colour: row.colour || null, qty: 0,
       topLoad: row.top_load_kg === null || row.top_load_kg === undefined ? null : +row.top_load_kg,
       notes: row.notes || '',
+      // When it was added to the business, for sorting by date added.
+      added: row.created_at || null,
     };
   }
   function toRow(item) {

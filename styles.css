@@ -135,11 +135,17 @@ button, input, textarea { font: inherit; color: inherit; }
 /* Product library */
 .library { padding: 14px 0 10px; }
 .lib-hint { padding: 0 14px 10px; }
-.lib-search { padding: 0 8px 10px; }
+.lib-search { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 10px; }
 .lib-search input {
   width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--surface); font: inherit; color: inherit; -webkit-appearance: none; appearance: none;
 }
+.lib-search input { flex: 1 1 130px; min-width: 0; }
+.lib-search select {
+  flex: 0 1 auto; max-width: 100%; height: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); font: inherit; font-size: 12.5px; color: inherit;
+}
+.lib-search select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
 .lib-search input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
 .lib-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); align-content: start; gap: 6px; padding: 0 8px; max-height: 780px; overflow-y: auto; }
 .lib-item {
