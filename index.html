@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=8baf790e89">
+<link rel="stylesheet" href="styles.css?v=d9a7d538b3">
 </head>
 <body>
 <!-- app:start -->
@@ -87,9 +87,9 @@
     <section class="panel library" aria-label="Product library">
       <div class="panel-head">
         <h2>Products</h2>
-        <span class="hint" id="lib-count"></span>
+        <button type="button" class="btn quiet small" id="btn-add">Add a product</button>
       </div>
-      <p class="hint lib-hint">Drag a product into the order, or press +.</p>
+      <p class="hint lib-hint"><span id="lib-count"></span>Drag a product into the order, or press +.</p>
       <div class="lib-search" id="lib-search-box" hidden>
         <input type="search" id="lib-search" placeholder="Search products" aria-label="Search products by name, SKU or notes" autocomplete="off" spellcheck="false">
         <select id="lib-sort" aria-label="Sort products" title="Sort products">
@@ -111,7 +111,6 @@
       <div class="order-drop" aria-hidden="true"><span>Drop to add it to the order</span></div>
       <div class="panel-head">
         <h2>Order</h2>
-        <button type="button" class="btn quiet small" id="btn-add">Add a product</button>
       </div>
       <div class="step-bar" id="step-bar" hidden>
         <span id="step-label">− and + change by</span>
@@ -229,6 +228,11 @@
       <label for="business-name">Business name</label>
       <input type="text" id="business-name" maxlength="120" autocomplete="organization" required>
     </div>
+    <div class="field wide-field">
+      <label for="business-password">Choose a password</label>
+      <input type="password" id="business-password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
+    </div>
+    <p class="hint">You sign in with your email and this password from now on, here and in the iPhone app.</p>
     <p class="sheet-note" id="business-note" hidden></p>
     <div class="sheet-actions">
       <button type="button" class="btn quiet" id="business-signout">Sign out</button>
@@ -275,11 +279,6 @@
   <div class="sheet-card">
     <h2 id="pay-title"></h2>
     <p id="pay-text"></p>
-    <ul class="pay-list">
-      <li>Your own products, shared with everyone in your business</li>
-      <li>Cartons measured in the CubePlanner iPhone app arrive here</li>
-      <li>Included with your CubePlanner iPhone app subscription: one login, used in the app and here</li>
-    </ul>
     <p class="sheet-note" id="pay-note" hidden></p>
     <div class="sheet-actions">
       <button type="button" class="btn quiet" id="pay-later">Keep exploring the example</button>
@@ -364,6 +363,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="js/config.js?v=b16502db4e"></script>
 <script src="js/cloud.js?v=1c4f14920e"></script>
-<script src="js/app.js?v=1e39d76e5c"></script>
+<script src="js/app.js?v=740f04d45e"></script>
 </body>
 </html>

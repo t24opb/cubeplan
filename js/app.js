@@ -267,8 +267,8 @@
     }).join('') || '<p class="lib-empty">' + (all
       ? 'No product has “' + esc($('lib-search').value.trim()) + '” in its name, SKU or notes.'
       : inBusiness()
-        ? 'No products set up for ' + esc(Cloud.business.name) + ' yet. Use Import products, or Add a product in the order.'
-        : 'No products yet. Use Import products, or add a product to the order.') + '</p>';
+        ? 'No products set up for ' + esc(Cloud.business.name) + ' yet. Press Add a product, or use Import products.'
+        : 'No products yet. Press Add a product, or use Import products.') + '</p>';
   }
 
   /** A product from the Products box, opened to be changed. */
@@ -299,6 +299,22 @@
     $('edit-sheet').hidden = false;
     $('e-name').focus();
   }
+  /** A new product: the same sheet, empty. Nothing is made until Save. */
+  var NEW_PRODUCT = 'new';
+  function openNew() {
+    editing = NEW_PRODUCT;
+    $('edit-title').textContent = 'Add a product';
+    $('edit-hint').textContent = inBusiness()
+      ? 'Saved for everyone at ' + Cloud.business.name + '. Then drag it into the order.'
+      : 'Saved in this browser. Then drag it into the order.';
+    ['e-name', 'e-sku', 'e-l', 'e-w', 'e-h', 'e-weight', 'e-top', 'e-notes'].forEach(function (id) { $(id).value = ''; });
+    $('e-tip').checked = false;
+    note('edit-note', '');
+    $('edit-save').disabled = false;
+    $('edit-remove').hidden = true;
+    $('edit-sheet').hidden = false;
+    $('e-name').focus();
+  }
   /** Takes a product out of the library, with a way back. */
   function forget(id) {
     var index = state.library.indexOf(libraryItem(id)), removed = state.library[index];
@@ -322,8 +338,9 @@
     toast(removed.name + ' removed from the library.', 'Undo', function () { state.library.splice(index, 0, removed); renderLibrary(); save(); });
   }
   function saveEdit() {
-    var item = editing && libraryItem(editing);
-    if (!item) { $('edit-sheet').hidden = true; return; }
+    var fresh = editing === NEW_PRODUCT;
+    var item = fresh ? null : editing && libraryItem(editing);
+    if (!item && !fresh) { $('edit-sheet').hidden = true; return; }
     var next = {
       name: $('e-name').value.trim() || 'Carton', sku: $('e-sku').value.trim(),
       l: Math.round(+$('e-l').value * 10) / 10, w: Math.round(+$('e-w').value * 10) / 10, h: Math.round(+$('e-h').value * 10) / 10,
@@ -334,6 +351,25 @@
     };
     if (!(next.l > 0 && next.w > 0 && next.h > 0)) { note('edit-note', 'The length, width and height must each be more than 0.', true); return; }
     if (next.l > 2000 || next.w > 2000 || next.h > 2000) { note('edit-note', 'No side may be longer than 2,000 cm.', true); return; }
+    if (fresh) {
+      if (!$('e-name').value.trim()) { note('edit-note', 'Give the product a name.', true); $('e-name').focus(); return; }
+      var draft = libraryCopy(D.product(next, state.library.length));
+      var added = function (entry) {
+        state.library.push(entry);
+        editing = null;
+        $('edit-sheet').hidden = true;
+        edited(); renderLibrary(); save();
+        toast(entry.name + ' added. Drag it into the order, or press +.');
+      };
+      if (!inBusiness()) { added(draft); return; }
+      $('edit-save').disabled = true;
+      note('edit-note', 'Saving…');
+      Cloud.addProducts([draft], 'manual').then(function (saved) { added(saved[0]); }).catch(function (error) {
+        $('edit-save').disabled = false;
+        note('edit-note', 'That could not be saved for your business: ' + (error && error.message ? error.message : 'no connection') + '.', true);
+      });
+      return;
+    }
     function done() {
       Object.keys(next).forEach(function (key) { item[key] = next[key]; });
       // The same carton on the order follows.
@@ -875,7 +911,7 @@
     }
     var needsBusiness = !!(Cloud.user && Cloud.ready && !Cloud.business);
     if (needsBusiness && $('business-sheet').hidden) {
-      $('business-hint').textContent = 'You are signed in as ' + Cloud.user.email + ', and that address does not belong to a business yet. Create one here; you can then invite your colleagues. If your business is already set up, ask its admin to invite this address instead.';
+      $('business-hint').textContent = 'You are signed in as ' + Cloud.user.email + '. If your business already uses CubePlanner, ask its admin to invite this address instead.';
       $('business-note').hidden = true;
     }
     $('business-sheet').hidden = !needsBusiness;
@@ -908,12 +944,11 @@
     var web = !!(window.CUBEPLANNER_CONFIG && window.CUBEPLANNER_CONFIG.webPayments);
     var lapsed = !!(Cloud.plan && Cloud.plan.source === 'apple');
     $('pay-title').textContent = 'Subscribe to use CubePlanner for ' + Cloud.business.name;
-    $('pay-text').textContent = (lapsed
-      ? 'The CubePlanner app subscription on this login has ended. '
-      : 'You are signed in as ' + Cloud.user.email + ', and the example is free to explore. ') +
-      'Planning loads with your own products comes with the CubePlanner iPhone app\'s subscription. ' +
-      'In the app, open Settings, sign in to Business account with ' + Cloud.user.email + ', and this page opens up for you.' +
-      (web ? ' No iPhone? Subscribe here instead' + (price ? ': ' + price + '.' : '.') : '');
+    var inApp = 'Already subscribed in the iPhone app? Sign in there with ' + Cloud.user.email + ' and this page opens.';
+    $('pay-text').textContent = (lapsed ? 'The CubePlanner app subscription on this login has ended. ' : '') +
+      (web
+        ? 'Planning with your own products is ' + (price || 'a subscription') + '. ' + inApp
+        : 'Planning with your own products comes with the CubePlanner iPhone app\'s subscription. In the app, open Settings and sign in to Business account with ' + Cloud.user.email + '.');
     $('pay-go').hidden = !web;
     $('pay-go-year').hidden = !web;
     $('pay-go').disabled = false;
@@ -1075,10 +1110,14 @@
     });
     $('business-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      var name = $('business-name').value.trim();
+      var name = $('business-name').value.trim(), password = $('business-password').value;
       if (!name) return;
+      if (password.length < 8) { note('business-note', 'Use at least 8 characters for the password.', true); return; }
       note('business-note', 'Creating…');
-      Cloud.createBusiness(name).catch(function (error) { note('business-note', error.message, true); });
+      Cloud.setPassword(password).then(function () {
+        $('business-password').value = '';
+        return Cloud.createBusiness(name);
+      }).catch(function (error) { note('business-note', error.message, true); });
     });
     $('business-signout').addEventListener('click', function () { Cloud.signOut().catch(cloudFailed); });
     $('team-close').addEventListener('click', function () { $('team-sheet').hidden = true; });
@@ -1462,31 +1501,7 @@
     });
     body.addEventListener('change', fieldChanged);
 
-    $('btn-add').addEventListener('click', function () {
-      if (inBusiness()) {
-        // The product is created for the whole business first.
-        var draft = D.product({ name: 'New product', l: 60, w: 40, h: 30, weight: 10, qty: 0, tippable: false }, state.library.length);
-        Cloud.addProducts([draft], 'manual').then(function (saved) {
-          state.library.push(saved[0]);
-          var line = D.orderLine(saved[0], 100);
-          state.products.push(line);
-          openId = line.id; litId = line.id;
-          renderOrder(); recalc();
-          var field = $('d-name');
-          if (field) { field.focus(); field.select(); }
-        }).catch(cloudFailed);
-        return;
-      }
-      var p = D.product({ name: 'New product', l: 60, w: 40, h: 30, weight: 10, qty: 100, tippable: false }, state.library.length);
-      var entry = libraryCopy(p);
-      state.library.push(entry);
-      p.lib = entry.id;
-      state.products.push(p);
-      openId = p.id; litId = p.id; edited();
-      renderOrder(); recalc();
-      var name = $('d-name');
-      if (name) { name.focus(); name.select(); }
-    });
+    $('btn-add').addEventListener('click', openNew);
     function loadExample() {
       if (inBusiness()) return;
       var before = JSON.stringify(state);
