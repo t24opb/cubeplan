@@ -158,8 +158,8 @@ test('the products template reads back as it was written', () => {
   assert.strictEqual(read.products.length, 2);
   assert.strictEqual(read.skipped, 0);
   const [a, b] = read.products;
-  assert.deepStrictEqual([a.name, a.sku, a.l, a.w, a.h, a.weight, a.qty, a.topLoad, a.tippable, a.notes], ['Example: bedside table', 'BST-01', 81.5, 45, 21.5, 14, 460, null, true, 'Fragile, keep dry']);
-  assert.deepStrictEqual([b.name, b.sku, b.l, b.w, b.h, b.weight, b.qty, b.topLoad, b.tippable, b.notes], ['Example: bookcase', 'BKC-01', 74, 51, 32, 19, 0, 60, false, '']);
+  assert.deepStrictEqual([a.name, a.sku, a.l, a.w, a.h, a.weight, a.qty, a.topLoad, a.tippable, a.notes], ['Example: Office Chair, Mesh Back, Black', 'OCH-MB1', 62, 58, 30, 14, 280, null, true, 'Keep dry']);
+  assert.deepStrictEqual([b.name, b.sku, b.l, b.w, b.h, b.weight, b.qty, b.topLoad, b.tippable, b.notes], ['Example: Microwave Oven 25 L, White', 'MWO-25W', 52, 42, 33, 13.5, 0, 60, false, '']);
   // Excel in some countries writes semicolons; a name may hold a comma.
   const semi = 'Name;Length cm;Width cm;Height cm;May be loaded on its side\r\n"Sofa, 3 seat";200;90;80;Y\r\n';
   const c = D.parseProducts(semi, 0).products[0];
@@ -183,7 +183,7 @@ test('room for a product: what is added never needs another container', () => {
   const all = types('40HC');
   const before = P.plan(s.products, all, settings, 'asOrdered').containers.length;
   // A product not yet on order.
-  const fresh = Object.assign({}, s.library[6], { id: 'candidate' });
+  const fresh = Object.assign({}, s.library[5], { id: 'candidate' });
   const room = P.roomFor(s.products, all, settings, fresh);
   assert(room.count > 0 && !room.opensNew, 'the last container has room');
   assert.strictEqual(room.containers, before);

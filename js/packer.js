@@ -850,6 +850,10 @@
       var line = {};
       Object.keys(candidate).forEach(function (key) { line[key] = candidate[key]; });
       line.qty = baseQty + n;
+      // A product already on order keeps its place in the list: the
+      // load depends on the order of the products, so trying it at the
+      // end could promise room that the real order does not have.
+      if (existing) return live.map(function (p) { return p === existing ? line : p; });
       return others.concat([line]);
     }
     var base = withExtra(0).length ? plan(withExtra(0), usable, settings, 'asOrdered') : { containers: [] };

@@ -477,7 +477,7 @@
       '<strong>The order is empty</strong>' +
       '<span>Drag products in from the library on the left, or press + beside one.</span>' +
       (inBusiness() ? '' : '<button type="button" class="btn solid" data-example="1">Load the example order</button>' +
-        '<span class="hint">Five flat-pack products, to see how it works.</span>') +
+        '<span class="hint">Five products, to see how it works.</span>') +
       '</div></td></tr>';
     document.querySelector('.order-table thead').hidden = !rows;
     $('step-bar').hidden = !rows;

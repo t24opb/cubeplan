@@ -14,25 +14,21 @@
     { id: 'c45', name: '40 ft high cube', code: '40HC', length: 1203.2, width: 235.2, height: 269.8, payload: 26500, cost: 0, enabled: true },
   ];
 
-  // An example order. The carton sizes are real flat-pack furniture
-  // sizes (measured at the store test on 18 November 2026); the names,
-  // quantities and weights are made up.
+  // An example order: everyday products with made-up names, carton
+  // sizes, weights and quantities. The quantities are chosen so that
+  // trimming the order a little saves a container and both containers
+  // come out balanced.
   var SAMPLE = [
-    { name: 'Bedside table', sku: 'BST-01', l: 81.5, w: 45, h: 21.5, weight: 14, qty: 460, tippable: true },
-    { name: 'Bookcase', sku: 'BKC-01', l: 74, w: 51, h: 32, weight: 19, qty: 300, tippable: true },
-    { name: 'Bed frame rails', sku: 'BFR-01', l: 208.5, w: 31.5, h: 8.5, weight: 16, qty: 260, tippable: true },
-    { name: 'Coffee table', sku: 'CFT-01', l: 107, w: 55, h: 12.5, weight: 15, qty: 300, tippable: true },
-    { name: 'Futon', sku: 'FTN-01', l: 200, w: 116, h: 25, weight: 48, qty: 60, tippable: false },
+    { name: 'Microwave Oven 25 L, White', sku: 'MWO-25W', l: 52, w: 42, h: 33, weight: 13.5, qty: 360, tippable: false },
+    { name: 'Air Fryer 5.5 L, Black', sku: 'AFR-55B', l: 38, w: 38, h: 40, weight: 6.2, qty: 500, tippable: false },
+    { name: 'Office Chair, Mesh Back, Black', sku: 'OCH-MB1', l: 62, w: 58, h: 30, weight: 14, qty: 280, tippable: true },
+    { name: 'Folding Table 180 cm, White', sku: 'FTB-180', l: 94, w: 78, h: 9, weight: 13, qty: 400, tippable: true },
+    { name: 'Storage Tubs 60 L, Pack of 4', sku: 'STB-604', l: 62, w: 44, h: 52, weight: 7.5, qty: 220, tippable: false },
   ];
 
-  // More products for the library that are not in the example order.
-  // Made-up names and plausible flat-pack carton sizes.
+  // One more product for the library that is not in the example order.
   var LIBRARY_EXTRA = [
-    { name: 'Dining chairs, pack of 2', sku: 'DCH-02', l: 62, w: 48, h: 56, weight: 13, tippable: false },
-    { name: 'TV unit', sku: 'TVU-01', l: 165, w: 45, h: 18, weight: 32, tippable: true },
-    { name: 'Mattress in a box', sku: 'MTB-01', l: 112, w: 42, h: 42, weight: 28, tippable: true },
-    { name: 'Desk', sku: 'DSK-01', l: 128, w: 68, h: 14, weight: 24, tippable: true },
-    { name: 'Wardrobe', sku: 'WRD-01', l: 205, w: 62, h: 22, weight: 58, tippable: false },
+    { name: 'Pedestal Fan 40 cm, White', sku: 'PFN-40W', l: 48, w: 20, h: 50, weight: 5.4, tippable: true },
   ];
 
   var COLOURS = ['#C98B4E', '#3F7DB6', '#5E9E6B', '#C9573B', '#8468B8', '#D9AE3C', '#3F9C9E', '#B4557C', '#73808D', '#96703F'];
@@ -73,7 +69,7 @@
     return line;
   }
 
-  /** The example: a library of ten products, five of them on order. */
+  /** The example: a library of six products, five of them on order. */
   function sampleState() {
     var library = SAMPLE.concat(LIBRARY_EXTRA).map(function (fields, index) {
       var item = product(fields, index);
@@ -118,8 +114,8 @@
   // and two rows to show how they are filled in.
   var TEMPLATE = [
     ['Name', 'SKU', 'Length cm', 'Width cm', 'Height cm', 'Weight kg', 'Quantity', 'Max weight on top kg', 'May be loaded on its side', 'Notes'],
-    ['Example: bedside table', 'BST-01', 81.5, 45, 21.5, 14, 460, '', 'yes', 'Fragile, keep dry'],
-    ['Example: bookcase', 'BKC-01', 74, 51, 32, 19, '', 60, 'no', ''],
+    ['Example: Office Chair, Mesh Back, Black', 'OCH-MB1', 62, 58, 30, 14, 280, '', 'yes', 'Keep dry'],
+    ['Example: Microwave Oven 25 L, White', 'MWO-25W', 52, 42, 33, 13.5, '', 60, 'no', ''],
   ];
   function templateRows() { return TEMPLATE.map(function (row) { return row.slice(); }); }
 
